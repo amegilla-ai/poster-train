@@ -1,4 +1,0 @@
-work out how to treat non straight text in prompt
-work out how to render it
-fix the text stretching in the curves
-fix the direction of rotation and printing in vertical boxes and font size too
