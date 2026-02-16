@@ -1,0 +1,9 @@
+/font_dir
+/__pycache__
+/rendered
+*__pycache__*
+*.ipynb_checkpoints
+/posters-completed
+/poster-images
+/archive
+*.json
