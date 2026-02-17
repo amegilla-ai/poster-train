@@ -106,10 +106,16 @@ def get_font(library, family: str, style: str = "Regular") -> FontEntry:
         2. Regular
         3. First available
     """
-    if family not in library:
-        raise ValueError(f"Font family '{family}' not found.")
-
-    fonts = library[family]
+    # Try exact match first
+    if family in library:
+        fonts = library[family]
+    else:
+        # Try with underscores replaced by spaces or vice versa
+        alt_family = family.replace(' ', '_') if ' ' in family else family.replace('_', ' ')
+        if alt_family in library:
+            fonts = library[alt_family]
+        else:
+            raise ValueError(f"Font family '{family}' not found.")
 
     for f in fonts:
         if f.style.lower() == style.lower():
@@ -122,8 +128,43 @@ def get_font(library, family: str, style: str = "Regular") -> FontEntry:
     return fonts[0]
 
 def make_font_desc(font_entry, size_px):
+    """Create font description and load font face directly."""
     desc = Pango.FontDescription()
-    desc.set_family(font_entry.family)
+    
+    # Try to load the font file directly using Cairo FreeType
+    try:
+        import ctypes
+        from ctypes import c_char_p, c_void_p, POINTER
+        
+        # Load FreeType library
+        ft = ctypes.CDLL("libfreetype.so.6")
+        cairo = ctypes.CDLL("libcairo.so.2")
+        
+        # Create FreeType face from file
+        ft_library = c_void_p()
+        ft.FT_Init_FreeType(ctypes.byref(ft_library))
+        
+        ft_face = c_void_p()
+        ft.FT_New_Face(ft_library, str(font_entry.path).encode('utf-8'), 0, ctypes.byref(ft_face))
+        
+        # Create Cairo font face from FreeType face
+        cairo_face = cairo.cairo_ft_font_face_create_for_ft_face(ft_face, 0)
+        
+        # Store for later use
+        font_entry._cairo_face = cairo_face
+        font_entry._ft_face = ft_face
+        font_entry._ft_library = ft_library
+    except Exception as e:
+        print(f"Warning: Could not load font directly: {e}")
+    
+    # Fallback to family name
+    family_map = {
+        'Archivo_Black': 'Archivo Black',
+        'Almendra': 'Almendra',
+        'Inter': 'Inter'
+    }
+    actual_family = family_map.get(font_entry.family, font_entry.family)
+    desc.set_family(actual_family)
     desc.set_weight(font_entry.weight)
     desc.set_size(int(size_px) * Pango.SCALE)
     return desc
