@@ -12,7 +12,7 @@ fontconfig_file = "fonts.conf"
 os.environ['FONTCONFIG_FILE'] = fontconfig_file
 print(f"Set FONTCONFIG_FILE to: {fontconfig_file}")
 
-from font_builder import build_font_library, get_font, make_font_desc
+from rendering.font_builder import build_font_library, get_font, make_font_desc
 
 # -----------------------------
 # EFFECT HELPERS
@@ -299,7 +299,7 @@ def draw_text(cr, text, font_entry, x, y, w, h, params):
         }
     }
     """
-    print(f"[draw_text] text='{text}' layout={params.get('layout')} rotation={params.get('rotation', 0)}")
+    #print(f"[draw_text] text='{text}' layout={params.get('layout')} rotation={params.get('rotation', 0)}")
     if not text:
         return
     
@@ -320,7 +320,7 @@ def draw_text(cr, text, font_entry, x, y, w, h, params):
     if loaded_font:
         font_desc = loaded_font.describe()
         actual_family = font_desc.get_family()
-        print(f"[draw_text] Requested: {desc.get_family()}, Pango loaded: {actual_family}")
+        #print(f"[draw_text] Requested: {desc.get_family()}, Pango loaded: {actual_family}")
     
     char_metrics = []
     for char in text:
@@ -441,7 +441,7 @@ def render_poster_cairo(
         print(f"Successfully registered {registered_count} font files")
     except Exception as e:
         print(f"Warning: Could not register fonts: {e}")
-    print(font_library)
+    #print(font_library)
     
     for poster in poster_data:
         width, height = poster["size"]
