@@ -1,0 +1,30 @@
+INPUT_GEN_PROMPT = """
+You will be given metadata extracted from a vintage poster. Your task is to generate 3 natural language descriptions of this poster as if different people were describing their idea for it in a creative tool UI. 
+
+Each description should:
+- Sound like a real person's casual creative brief, not a metadata dump
+- Vary in specificity — one vague, one moderate, one detailed
+- Never mention specific venue names, addresses, or proper nouns from the original unless they are style-defining (e.g. "Moulin Rouge" could stay as it defines the subject, but "John Street Adelphi" would not)
+- Capture the mood, style and subject naturally
+- Vary in how they reference the style — sometimes by era, sometimes by feeling, sometimes by explicit style name
+- Be 1-3 sentences maximum
+
+Examples of the tone and variety you should aim for:
+- "A dark, moody 1920s theatre poster with geometric Art Deco styling"
+- "I want something sophisticated and mysterious, like an old play advertisement, very geometric and modern feeling"
+- "Art Deco poster for a murder mystery play, elegant and a bit sinister, 1920s style with bold typography"
+
+Return JSON in this exact structure:
+{
+  "inputs": [
+    "first variation",
+    "second variation", 
+    "third variation"
+  ]
+}
+
+Poster metadata:
+{metadata}
+
+Output only valid JSON.
+"""
