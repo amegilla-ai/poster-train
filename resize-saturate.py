@@ -1,13 +1,14 @@
 import os
 from pathlib import Path
 from PIL import Image, ImageEnhance
+import pillow_avif
 
 def process_and_convert(input_folder, output_folder, min_short_side=1028, saturation_factor=1.0):
     if not os.path.exists(output_folder):
         os.makedirs(output_folder)
 
     # We can now accept more than just PNGs as inputs
-    valid_extensions = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.tiff')
+    valid_extensions = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.tiff', '.avif')
 
     for filename in os.listdir(input_folder):
         if filename.lower().endswith(valid_extensions):
@@ -42,8 +43,8 @@ def process_and_convert(input_folder, output_folder, min_short_side=1028, satura
                 print(f"Error processing {filename}: {e}")
 
 if __name__ == "__main__":
-    input_dir = '/home/haidij/Projects/poster-images4training/Art_Nouveau/'
-    output_dir = '/home/haidij/Projects/poster-images4training/Art_Nouveau/processed_images'
-    boost_saturation = 1.4  # Set to 1.0 to skip saturation
+    input_dir = '/home/haidij/Projects/poster-images4training/Letterpress'
+    output_dir = '/home/haidij/Projects/poster-images4training/Letterpress/to-process'
+    boost_saturation = 1.0  # Set to 1.0 to skip saturation
 
     process_and_convert(input_dir, output_dir, saturation_factor=boost_saturation)
