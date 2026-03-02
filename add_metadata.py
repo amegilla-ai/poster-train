@@ -1,11 +1,16 @@
 import json
 from pathlib import Path
 
-# Replace with the word you want to search for in the file path
-WORD_TO_SEARCH = "National_Parks_WPA"
-TAG_TO_ADD =    "National_Parks_WPA"
+WORD_TO_SEARCH = "Oz"
 
-input_file = Path("training_data_source_copy.jsonl")
+# Multiple tags added when word matches
+TAGS_TO_ADD = [
+    "australia",
+    "oz",
+    "aussie"
+]
+
+input_file = Path("training_data_source.jsonl")
 output_file = Path("training_data_source_updated.jsonl")
 
 with input_file.open("r", encoding="utf-8") as fin, \
@@ -14,33 +19,31 @@ with input_file.open("r", encoding="utf-8") as fin, \
     for line in fin:
         if not line.strip():
             continue
-        
+
         try:
             record = json.loads(line)
         except json.JSONDecodeError as e:
             print(f"Skipping invalid line: {e}")
             continue
 
-        # Parse the 'content' field which is itself JSON
+        # content is stored as JSON string
         try:
             content = json.loads(record.get("content", "{}"))
         except json.JSONDecodeError:
             content = {}
 
-        # Ensure poster_style and tags exist
-        poster_style = content.get("poster_style", {})
-        tags = poster_style.get("tags", [])
-        print(tags)
-        if TAG_TO_ADD not in tags:
-            print(f"adding{TAG_TO_ADD}")
-            tags.append(TAG_TO_ADD)
-        poster_style["tags"] = tags
-        content["poster_style"] = poster_style
+        path = record.get("image_path", "")
 
-        # Put it back as a string in record["content"]
+        if WORD_TO_SEARCH in path:
+
+            poster_style = content.setdefault("poster_style", {})
+            tags = set(poster_style.get("tags", []))
+
+            print(f"Matched {WORD_TO_SEARCH}")
+            tags.update(TAGS_TO_ADD)
+
+            poster_style["tags"] = sorted(tags)
+            content["poster_style"] = poster_style
+
         record["content"] = json.dumps(content, ensure_ascii=False)
-
-        # Write updated record
         fout.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-print(f"Updated JSONL saved to {output_file}")
