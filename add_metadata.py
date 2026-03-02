@@ -1,6 +1,9 @@
 import json
 from pathlib import Path
 
+# Replace with the word you want to search for in the file path
+WORD_TO_SEARCH = "letterpress"
+
 input_file = Path("training_data_pl.jsonl")
 output_file = Path("training_data_pl_updated.jsonl")
 
