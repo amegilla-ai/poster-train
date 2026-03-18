@@ -116,7 +116,7 @@ def process_and_convert(
 
 
 if __name__ == "__main__":
-    directory = "General"
+    directory = "Extras"
 
     input_dir = f"/home/haidij/Projects/poster-images4training/{directory}"
     output_dir = f"/home/haidij/Projects/poster-images4training/{directory}/ingest"

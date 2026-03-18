@@ -373,3 +373,6 @@ MAX_PARALLEL_REQUESTS = 24
   savefuel.png
   Screenshot from 2026-03-01 11-45-30.png
   sewing.png
+
+
+  
