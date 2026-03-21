@@ -7,70 +7,32 @@ from PIL import Image, ImageDraw
 FILE_PATH = 'training_data_source.jsonl'
 st.set_page_config(layout="wide", page_title="Poster Editor Pro")
 
-# --- CUSTOM CSS: UNIFIED FONTS, TIGHTER LAYOUT, & COLOR CIRCLE ---
+# --- CUSTOM CSS ---
 st.markdown("""
-    <style>
-    header {visibility: hidden;}
-    .block-container { padding-top: 1rem; padding-bottom: 0rem; }
-    
-    /* Force ALL text (labels, inputs, buttons, sidebar) to 14px */
-    html, body, [class*="st-"], input, textarea, label, select, .stMetric, button {
-        font-size: 14px !important;
-    }
-    
-    /* Tighten expander spacing */
-    [data-testid="stExpander"] { margin-bottom: -10px; }
-    
-    /* Custom Circle for Color Preview */
-    .color-circle {
-        height: 18px;
-        width: 18px;
-        border-radius: 50%;
-        display: inline-block;
-        border: 1px solid #333;
-        vertical-align: middle;
-        margin-right: 8px;
-    }
-    
-    /* Kill ALL vertical gaps */
-    div[data-testid="stVerticalBlock"] > div { gap: 2px !important; }
-    div[data-testid="stVerticalBlockBorderWrapper"] { padding: 0 !important; }
-    .stTextArea, .stTextInput, .stNumberInput, .stSelectbox, .stColorPicker {
-        margin-bottom: 0 !important;
-        padding-bottom: 0 !important;
-        margin-top: 0 !important;
-        padding-top: 0 !important;
-    }
-    /* Remove top padding on all collapsed-label widgets */
-    div[data-testid="stNumberInput"],
-    div[data-testid="stSelectbox"],
-    div[data-testid="stColorPicker"],
-    div[data-testid="stTextInput"],
-    div[data-testid="stTextArea"] {
-        padding-top: 0 !important;
-        margin-top: 0 !important;
-    }
-    div[data-testid="stNumberInput"] > div,
-    div[data-testid="stSelectbox"] > div,
-    div[data-testid="stTextInput"] > div,
-    div[data-testid="stTextArea"] > div {
-        margin-top: 0 !important;
-        padding-top: 0 !important;
-    }
-    /* Make number inputs same height as text inputs */
-    div[data-testid="stNumberInput"] input {
-        height: 38px !important;
-        padding-top: 8px !important;
-        padding-bottom: 8px !important;
-    }
-    /* Tighten horizontal column gaps too */
-    div[data-testid="stHorizontalBlock"] {
-        gap: 4px !important;
-    }
-    </style>
-    """, unsafe_allow_html=True)
+<style>
+header {visibility: hidden;}
+.block-container { padding-top: 1rem; padding-bottom: 0rem; }
+html, body, [class*="st-"], input, textarea, label, select, button {
+    font-size: 14px !important;
+}
+/* Sticky image column */
+div[data-testid="stHorizontalBlock"] > div:nth-child(2) {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+}
+</style>
+""", unsafe_allow_html=True)
 
-# 2. DATA FUNCTIONS
+# 2. HELPERS
+def rgba_to_hex(c):
+    return '#%02x%02x%02x' % (int(c[0]*255), int(c[1]*255), int(c[2]*255))
+
+def hex_to_rgba(hex_color):
+    hex_color = hex_color.lstrip("#")
+    return [int(hex_color[0:2],16)/255, int(hex_color[2:4],16)/255, int(hex_color[4:6],16)/255, 1.0]
+
+# 3. DATA FUNCTIONS
 def load_data():
     if not os.path.exists(FILE_PATH): return []
     valid_records = []
@@ -82,17 +44,62 @@ def load_data():
             except: continue
     return valid_records
 
-def save_data(data):
-    with open(FILE_PATH, 'w', encoding='utf-8') as f:
-        for record in data:
-            f.write(json.dumps(record) + '\n')
-    st.toast("✅ Changes Saved to JSONL")
+def save_data():
+    # Flush all widget values into session state data
+    for ridx, record in enumerate(st.session_state.data):
+        # Flush poster style fields
+        if f"subject_{ridx}" in st.session_state:
+            record['content']['poster_style']['subject'] = st.session_state[f"subject_{ridx}"]
+        if f"typo_{ridx}" in st.session_state:
+            record['content']['poster_style']['typographic_strategy'] = st.session_state[f"typo_{ridx}"]
+        if f"imgprompt_{ridx}" in st.session_state:
+            record['content']['image_prompt'] = st.session_state[f"imgprompt_{ridx}"]
 
-# 3. INITIALIZE SESSION
+        elements = record['content'].get('elements', [])
+        for i, item in enumerate(elements):
+            for field, key in [
+                ('text',             f"text_{ridx}_{i}"),
+                ('font_description', f"font_{ridx}_{i}"),
+                ('role',             f"role_{ridx}_{i}"),
+                ('alignment',        f"align_{ridx}_{i}"),
+                ('layout',           f"layout_{ridx}_{i}"),
+                ('rotation',         f"rot_{ridx}_{i}"),
+                ('curve_strength',   f"curve_{ridx}_{i}"),
+                ('reading_order',    f"eo_{ridx}_{i}"),
+            ]:
+                if key in st.session_state:
+                    item[field] = st.session_state[key]
+            for j, coord in enumerate(['x1', 'y1', 'x2', 'y2']):
+                key = f"{coord}_{ridx}_{i}"
+                if key in st.session_state:
+                    item['bbox'][j] = st.session_state[key]
+            color_key = f"color_{ridx}_{i}"
+            if color_key in st.session_state:
+                item['color'] = hex_to_rgba(st.session_state[color_key])
+
+        # Remove flagged deletions and clean up any _delete keys
+        record['content']['elements'] = [
+            {k: v for k, v in el.items() if k != '_delete'}
+            for el in elements if not el.get('_delete', False)
+        ]
+
+    # Write to disk
+    with open(FILE_PATH, 'w', encoding='utf-8') as f:
+        for record in st.session_state.data:
+            f.write(json.dumps(record) + '\n')
+
+    # Reload fresh from disk
+    st.session_state.data = load_data()
+    st.toast("✅ Saved")
+    st.rerun()
+
+# 4. INITIALIZE SESSION
 if 'data' not in st.session_state:
     st.session_state.data = load_data()
 if 'index' not in st.session_state:
     st.session_state.index = 0
+if 'confirm_remove' not in st.session_state:
+    st.session_state['confirm_remove'] = False
 
 data = st.session_state.data
 if not data:
@@ -102,23 +109,32 @@ if not data:
 idx = st.session_state.index
 record = data[idx]
 
-# 4. SIDEBAR
+# 5. SIDEBAR
 with st.sidebar:
     st.markdown("### ⚙️ Navigation")
+
+    total = len(data)
+    st.markdown(f"**Line {idx + 1} of {total}**")
+    jump = st.number_input("Jump to line", min_value=1, max_value=total, value=idx + 1, step=1)
+    if jump - 1 != idx:
+        st.session_state.index = jump - 1
+        st.rerun()
+
+    st.divider()
+
     filenames = [r.get('image', 'Unknown') for r in data]
     sel = st.selectbox("Jump to Image", filenames, index=idx)
     if sel != filenames[idx]:
         st.session_state.index = filenames.index(sel)
         st.rerun()
-    
+
     st.divider()
     img_width = st.slider("Display Width", 300, 1200, 800)
     show_bboxes = st.checkbox("Show Bounding Boxes", value=True)
 
-# 5. MAIN LAYOUT (3 Columns)
+# 6. MAIN LAYOUT
 col3, col1, col2 = st.columns([1, 1, 1])
 
-# 6. NAVIGATION CALLBACKS
 def go_prev():
     if st.session_state.index > 0:
         st.session_state.index -= 1
@@ -127,133 +143,131 @@ def go_next():
     if st.session_state.index < len(st.session_state.data) - 1:
         st.session_state.index += 1
 
-# --- COLUMN 1: IMAGE & SIZE DATA ---
+# COLUMN 1 — IMAGE
 with col1:
-    st.markdown(f"### 🖼️ {record['image']}")
-    prev_c, save_c, next_c = st.columns([1, 2, 1])
-    prev_c.button("⬅️ PREVIOUS", use_container_width=True, on_click=go_prev)
-    next_c.button("NEXT ➡️", use_container_width=True, on_click=go_next)
-    if save_c.button("💾 SAVE ALL CHANGES", type="primary", use_container_width=True):
-        save_data(st.session_state.data)
+    st.markdown(f"### 🖼️ [{idx + 1}/{len(data)}] {record['image']}")
+    prev_c, save_c, redo_c, remove_c, next_c = st.columns([1, 2, 1, 1, 1])
+    prev_c.button("⬅️", use_container_width=True, on_click=go_prev, help="Previous")
+    next_c.button("➡️", use_container_width=True, on_click=go_next, help="Next")
+
+    if save_c.button("💾 SAVE", type="primary", use_container_width=True):
+        save_data()
+
+    if redo_c.button("🔄", use_container_width=True, help="Add to Redo Queue"):
+        with open('redo_queue.txt', 'a', encoding='utf-8') as f:
+            f.write(record.get('image_path', record['image']) + '\n')
+        st.toast(f"✅ Added {record['image']} to redo queue")
+
+    if remove_c.button("🗑️", use_container_width=True, help="Remove Record"):
+        st.session_state['confirm_remove'] = True
+
+    if st.session_state.get('confirm_remove'):
+        st.warning(f"Remove **{record['image']}** from dataset?")
+        c1, c2 = st.columns(2)
+        if c1.button("✅ Confirm", key="confirm_remove_yes"):
+            with open('removed_records.jsonl', 'a', encoding='utf-8') as f:
+                f.write(json.dumps(record) + '\n')
+            st.session_state.data.pop(idx)
+            with open(FILE_PATH, 'w', encoding='utf-8') as f:
+                for r in st.session_state.data:
+                    f.write(json.dumps(r) + '\n')
+            st.session_state.index = min(idx, len(st.session_state.data) - 1)
+            st.session_state['confirm_remove'] = False
+            st.rerun()
+        if c2.button("❌ Cancel", key="confirm_remove_no"):
+            st.session_state['confirm_remove'] = False
+            st.rerun()
+
     img_path = record.get('image_path', '')
-    
     if os.path.exists(img_path):
         img = Image.open(img_path).convert("RGB")
         W_file, H_file = img.size
 
-        # ⚠️ Check JSON size vs actual file size
-        if "size" in record and isinstance(record["size"], list) and len(record["size"]) >= 2:
-            if record["size"][0] != W_file or record["size"][1] != H_file:
-                st.warning(
-                    f"⚠️ JSON size {record['size']} does not match actual image size {(W_file, H_file)}"
-                )
-
         if show_bboxes:
             draw = ImageDraw.Draw(img)
-            for item in record['content'].get('elements', []):
-                coords = item['bbox']
-                # Scale 0-1000 norm to actual pixels
-                draw.rectangle([int((coords[0]/1000)*W_file), int((coords[1]/1000)*H_file), 
-                                int((coords[2]/1000)*W_file), int((coords[3]/1000)*H_file)], 
-                               outline="red", width=3)
+            visible = [el for el in record['content'].get('elements', []) if not el.get('_delete')]
+            for i, item in enumerate(visible):
+                b = item['bbox']
+                x1 = int((b[0]/1000)*W_file)
+                y1 = int((b[1]/1000)*H_file)
+                x2 = int((b[2]/1000)*W_file)
+                y2 = int((b[3]/1000)*H_file)
+                draw.rectangle([x1, y1, x2, y2], outline="red", width=3)
+                label = f"E{i+1}"
+                pad, tw, th = 3, len(label) * 7, 13
+                draw.rectangle([x1, y1, x1 + tw + pad*2, y1 + th + pad*2], fill="red")
+                draw.text((x1 + pad, y1 + pad), label, fill="white")
+
         st.image(img, width=img_width)
-    else:
-        st.warning(f"⚠️ Image not found: {img_path}")
 
-    st.markdown("### 📊 Technical Data")
-    # Handle "size": [width, height]
-    if "size" not in record or not isinstance(record["size"], list) or len(record["size"]) < 2:
-        record["size"] = [0, 0]
-        
-    t1, t2 = st.columns(2)
-    record["size"][0] = t1.number_input("Width (px)", value=int(record["size"][0]), key=f"w_{idx}")
-    record["size"][1] = t1.number_input("Height (px)", value=int(record["size"][1]), key=f"h_{idx}")
-    record['total_time'] = t2.number_input("LLM Time (s)", value=float(record.get('total_time', 0)), key=f"t_{idx}")
-    
-    if record["size"][1] > 0:
-        ratio = round(record["size"][0] / record["size"][1], 2)
-        t2.metric("Aspect Ratio", ratio)
-
-# --- COLUMN 2: STYLE & TAGS ---
+# COLUMN 2 — STYLE
 with col2:
     st.markdown("### 🎨 Style & Tags")
     style = record['content'].get('poster_style', {})
-    
-    # Expanded text areas for visibility
-    style['subject'] = st.text_area("Subject", style.get('subject', ''), key=f"s_{idx}", height=180)
-    style['typographic_strategy'] = st.text_area("Typography Strategy", style.get('typographic_strategy', ''), key=f"y_{idx}", height=300)
-    
-    tags_str = ", ".join(style.get('tags', []))
-    new_tags = st.text_area("Tags (comma separated)", tags_str, key=f"g_{idx}", height=120)
-    style['tags'] = [t.strip() for t in new_tags.split(",") if t.strip()]
+    style['subject'] = st.text_area("Subject", style.get('subject', ''), height=180, key=f"subject_{idx}")
+    style['typographic_strategy'] = st.text_area("Typography Strategy", style.get('typographic_strategy', ''), height=300, key=f"typo_{idx}")
+    record['content']['image_prompt'] = st.text_area("Image Prompt", record['content'].get('image_prompt', ''), height=300, key=f"imgprompt_{idx}")
 
-# --- COLUMN 3: TEXT ELEMENTS ---
+# COLUMN 3 — ELEMENTS
 with col3:
     st.markdown("### 🏷️ Elements")
-    record['content']['image_prompt'] = st.text_area("🖼️ Global Prompt", record['content'].get('image_prompt', ''), height=200, key=f"p_{idx}")
-    
-    def rgba_to_hex(c):
-        return '#%02x%02x%02x' % (int(c[0]*255), int(c[1]*255), int(c[2]*255))
 
-    def hex_to_rgba(hex_color):
-        hex_color = hex_color.lstrip("#")
-        return [int(hex_color[0:2],16)/255, int(hex_color[2:4],16)/255, int(hex_color[4:6],16)/255, 1.0]
+    elements = record['content'].get('elements', [])
 
-    ALIGNMENT_OPTIONS = ["left", "center", "right"]
+    COLS = [0.5, 0.35, 0.55, 0.65, 0.75, 0.75, 0.75, 0.75]
+    hdel, h0, h1, h2, h3, h4, h5, h6 = st.columns(COLS)
+    for hcol, lbl in zip(
+        [hdel, h0, h1, h2, h3, h4, h5, h6],
+        ["", "ID", "Order", "Colour", "x1", "y1", "x2", "y2"]
+    ):
+        hcol.markdown(f"<p style='font-size:11px;font-weight:600;color:#888;margin-bottom:0;'>{lbl}</p>", unsafe_allow_html=True)
 
-    # ── Column headers (defined here so loop can reference COLS too) ──
-    COLS = [0.35, 0.55, 0.65, 0.75, 0.75, 0.75, 0.75]
-    h0, h1, h2, h3, h4, h5, h6 = st.columns(COLS)
-    for col, label in zip([h0, h1, h2, h3, h4, h5, h6],
-                          ["ID", "Order", "Colour", "x1", "y1", "x2", "y2"]):
-        col.markdown(
-            f"<p style='font-size:11px;font-weight:600;color:#888;margin-bottom:0;'>{label}</p>",
-            unsafe_allow_html=True)
+    ROLES   = ["headline", "subheading", "header", "body", "caption", "footer", "annotation", "decorative", "label"]
+    ALIGNS  = ["left", "center", "right"]
+    LAYOUTS = ["straight", "curved_up", "curved_down", "arc", "diagonal", "circle", "vertical"]
+    CURVES  = ["", "subtle", "moderate", "strong"]
 
-    for i, item in enumerate(record['content'].get('elements', [])):
-        c_val     = item.get('color', [0, 0, 0, 1])
-        hex_color = rgba_to_hex(c_val)
-        b         = item.get('bbox', [0, 0, 0, 0])
-        if len(b) != 4: b = [0, 0, 0, 0]
-        rot       = int(item.get('rotation', 0))
-        align     = item.get('alignment', 'center')
-        cur_align = align if align in ALIGNMENT_OPTIONS else 'center'
+    for i, item in enumerate(elements):
 
-        # ── ROW 1: ID | order | colour | x1 | y1 | x2 | y2 ──
-        # Alignment moved to row 3 with role/layout/rotation
-        c0, c1, c2, c3, c4, c5, c6 = st.columns([0.35, 0.55, 0.65, 0.75, 0.75, 0.75, 0.75])
-        c0.markdown(f"<div style='font-weight:700;font-size:13px;line-height:38px;'>E{i+1}</div>",
-                    unsafe_allow_html=True)
-        item['reading_order'] = c1.number_input("order", value=int(item.get('reading_order', 0)),
-                                                key=f"eo_{idx}_{i}", label_visibility="collapsed")
-        picked        = c2.color_picker("colour", value=hex_color,
-                                        key=f"color_{idx}_{i}", label_visibility="collapsed")
+        # Show struck-through if flagged for deletion
+        flagged = item.get('_delete', False)
+        label_style = "color:#ff4444;text-decoration:line-through;" if flagged else "font-weight:700;"
+
+        item['text'] = st.text_area("Text", item.get('text', ''), key=f"text_{idx}_{i}", height=70,
+                                    disabled=flagged)
+
+        c_del, c0, c1, c2, c3, c4, c5, c6 = st.columns(COLS)
+
+        if flagged:
+            if c_del.button("↩️", key=f"undel_{idx}_{i}", help="Undo delete"):
+                item['_delete'] = False
+                st.rerun()
+        else:
+            if c_del.button("🗑️", key=f"del_{idx}_{i}", help="Mark for deletion"):
+                item['_delete'] = True
+                st.rerun()
+
+        c0.markdown(f"<div style='{label_style}'>E{i+1}</div>", unsafe_allow_html=True)
+        item['reading_order'] = c1.number_input("order", value=int(item.get('reading_order', 0)), key=f"eo_{idx}_{i}", label_visibility="collapsed", disabled=flagged)
+        picked = c2.color_picker("colour", value=rgba_to_hex(item.get('color', [0,0,0,1])), key=f"color_{idx}_{i}", label_visibility="collapsed", disabled=flagged)
         item['color'] = hex_to_rgba(picked)
-        x1 = c3.number_input("x1", value=int(b[0]), key=f"bx1_{idx}_{i}", label_visibility="collapsed")
-        y1 = c4.number_input("y1", value=int(b[1]), key=f"by1_{idx}_{i}", label_visibility="collapsed")
-        x2 = c5.number_input("x2", value=int(b[2]), key=f"bx2_{idx}_{i}", label_visibility="collapsed")
-        y2 = c6.number_input("y2", value=int(b[3]), key=f"by2_{idx}_{i}", label_visibility="collapsed")
-        item['bbox'] = [x1, y1, x2, y2]
+        b = item.get('bbox', [0,0,0,0])
+        item['bbox'] = [
+            c3.number_input("x1", value=int(b[0]), key=f"x1_{idx}_{i}", label_visibility="collapsed", disabled=flagged),
+            c4.number_input("y1", value=int(b[1]), key=f"y1_{idx}_{i}", label_visibility="collapsed", disabled=flagged),
+            c5.number_input("x2", value=int(b[2]), key=f"x2_{idx}_{i}", label_visibility="collapsed", disabled=flagged),
+            c6.number_input("y2", value=int(b[3]), key=f"y2_{idx}_{i}", label_visibility="collapsed", disabled=flagged),
+        ]
 
-        # ── ROW 2: full-width text ──
-        item['text'] = st.text_area("text", str(item.get('text', '')),
-                                    key=f"et_{idx}_{i}", height=68,
-                                    label_visibility="collapsed", placeholder="text content")
+        ra1, ra2 = st.columns(2)
+        item['role'] = ra1.selectbox("Role", ROLES, index=ROLES.index(item['role']) if item.get('role') in ROLES else 0, key=f"role_{idx}_{i}", disabled=flagged)
+        item['alignment'] = ra2.selectbox("Alignment", ALIGNS, index=ALIGNS.index(item.get('alignment','left')) if item.get('alignment') in ALIGNS else 0, key=f"align_{idx}_{i}", disabled=flagged)
 
-        # ── ROW 3: role | layout | alignment | rotation — equal columns, full width ──
-        r1, r2, r3, r4 = st.columns([1.2, 1.2, 1.0, 1.0])
-        item['role']      = r1.text_input("role",   item.get('role', ''),   key=f"er_{idx}_{i}", label_visibility="collapsed", placeholder="role")
-        item['layout']    = r2.text_input("layout", item.get('layout', ''), key=f"el_{idx}_{i}", label_visibility="collapsed", placeholder="layout")
-        item['alignment'] = r3.selectbox("align", ALIGNMENT_OPTIONS,
-                                         index=ALIGNMENT_OPTIONS.index(cur_align),
-                                         key=f"ea_{idx}_{i}", label_visibility="collapsed")
-        item['rotation']  = r4.number_input("rot", value=rot, key=f"ex_{idx}_{i}", label_visibility="collapsed")
+        rl, rr, rc = st.columns(3)
+        item['layout'] = rl.selectbox("Layout", LAYOUTS, index=LAYOUTS.index(item['layout']) if item.get('layout') in LAYOUTS else 0, key=f"layout_{idx}_{i}", disabled=flagged)
+        item['rotation'] = rr.number_input("Rotation °", value=float(item.get('rotation', 0)), step=1.0, key=f"rot_{idx}_{i}", disabled=flagged)
+        item['curve_strength'] = rc.selectbox("Curve", CURVES, index=CURVES.index(item.get('curve_strength','')) if item.get('curve_strength','') in CURVES else 0, key=f"curve_{idx}_{i}", disabled=flagged)
 
-        # ── ROW 4: full-width typography description ──
-        item['font_description'] = st.text_area("font", item.get('font_description', ''),
-                                                key=f"efd_{idx}_{i}", height=68,
-                                                label_visibility="collapsed", placeholder="typography description")
+        item['font_description'] = st.text_area("Font description", item.get('font_description', ''), key=f"font_{idx}_{i}", height=70, disabled=flagged)
 
-        st.markdown("<hr style='margin:3px 0;border:none;border-top:1px solid #eee;'>",
-                    unsafe_allow_html=True)
-
+        st.markdown("<hr>", unsafe_allow_html=True)
