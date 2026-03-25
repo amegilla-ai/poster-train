@@ -23,7 +23,6 @@ Usage:
 """
 
 import json
-import re
 import argparse
 from pathlib import Path
 
@@ -136,19 +135,18 @@ def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
 # ---------------------------------------------------------------------------
 
 def _lora1_input(desc: str, poster_style: dict, elements: list[dict], canvas: dict) -> dict:
-    brief = f"Style context: {', '.join(poster_style.get('tags', []))}"
-    strategy = poster_style.get("typographic_strategy", "")
-    if strategy:
-        brief += f"\nTypography Requirements: {strategy}"
-    brief_clean = re.split(r"(?i)typography requirements\s*:", brief)[0].strip()
+    tags = poster_style.get("tags", [])
+    style_only = [t for t in tags if t not in _META_TAGS]
+    readable_tags = ", ".join(t.replace("_", " ") for t in style_only)
+    brief = f"Base Style: {readable_tags} aesthetic"
 
     return {
         "canvas_width": canvas["width"],
         "canvas_height": canvas["height"],
         "orientation": canvas["orientation"],
         "user_subject": desc,
-        "design_brief": brief_clean,
-        "typography_requirements": _summarize_typography(elements, poster_style.get("tags")),
+        "design_brief": brief,
+        "typography_requirements": _summarize_typography(elements, tags),
     }
 
 
@@ -222,7 +220,7 @@ def _lora2_output(elements: list[dict]) -> dict:
             "rotation": el.get("rotation", 0),
             "alignment": el.get("alignment", "left"),
             "font_size_ratio": _font_size_ratio(bbox, role, word_count, lines),
-            "color": el.get("color", [0.0, 0.0, 0.0, 1.0]),
+            "color": [round(c, 2) for c in el.get("color", [0.0, 0.0, 0.0, 1.0])],
         }
         cs = el.get("curve_strength")
         if cs:
