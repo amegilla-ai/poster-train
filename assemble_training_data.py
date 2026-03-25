@@ -2,32 +2,42 @@
 assemble_training_data.py
 
 Builds two training JSONL files from:
-  1. extracted_data.jsonl   — VLM extraction output (new schema)
-  2. descriptions.jsonl     — synthetic input descriptions (from INPUT_GEN_PROMPT)
+  1. training_data_source.jsonl — VLM extraction output
+  2. descriptions.jsonl         — synthetic input descriptions
+  3. converted_prompts.jsonl    — SDXL-formatted image prompts (optional)
+  4. palettes.jsonl             — extracted color palettes (optional)
 
-Outputs:
-  lora1_design_training.jsonl  — input → image prompt + typographic strategy + tags
-  lora2_layout_training.jsonl  — input + design output → layout elements
+Outputs match the exact JSON structures the poster-gen pipeline sends to and
+expects back from each LoRA at inference time:
+
+  lora1_design_training.jsonl  — DesignPredictor.predict_design() pairs
+  lora2_layout_training.jsonl  — LayoutPredictor.predict_layout() pairs
 
 Usage:
-  python assemble_training_data.py \
-    --extracted extracted_data.jsonl \
-    --descriptions descriptions.jsonl \
+  python assemble_training_data.py \\
+    --extracted training_data_source.jsonl \\
+    --descriptions descriptions.jsonl \\
+    --prompts converted_prompts.jsonl \\
+    --palettes palettes.jsonl \\
     --out_dir ./training
 """
 
 import json
+import re
 import argparse
 from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
-# Helpers
+# IO
 # ---------------------------------------------------------------------------
 
 def load_jsonl(path: str) -> list[dict]:
     records = []
-    with open(path, "r", encoding="utf-8") as f:
+    p = Path(path)
+    if not p.exists():
+        return records
+    with open(p, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -44,153 +54,226 @@ def write_jsonl(records: list[dict], path: str):
 
 
 def parse_content(raw) -> dict:
-    """Parse content field — may be a JSON string or already a dict."""
-    if isinstance(raw, dict):
-        return raw
-    return json.loads(raw)
+    return raw if isinstance(raw, dict) else json.loads(raw)
 
 
-def build_text_string(elements: list[dict]) -> str:
-    """Slash-separated text string from elements in reading order."""
-    sorted_els = sorted(elements, key=lambda e: e.get("reading_order", 0))
-    return " / ".join(e["text"] for e in sorted_els if e.get("text"))
-
-
-def build_numbered_text_list(elements: list[dict]) -> list[dict]:
-    """Numbered text list as used by the layout LoRA input."""
-    sorted_els = sorted(elements, key=lambda e: e.get("reading_order", 0))
-    numbered = []
-    for i, el in enumerate(sorted_els, 1):
-        text = el.get("text", "")
-        numbered.append({
-            "order": i,
-            "role": el.get("role", "body"),
-            "text": text,
-            "word_count": len(text.split()) if text else 0,
-            "chars_count": len(text),
-            "lines": text.count("\n") + 1,
-        })
-    return numbered
-
-
-def build_lora1_input(
-    description: str,
-    tags: list[str],
-    elements: list[dict],
-    canvas: dict,
-) -> str:
-    """Structured input string for LoRA 1 (design prompt generation)."""
-    width = canvas.get("width", 1000)
-    height = canvas.get("height", 1500)
-    orientation = canvas.get("orientation", "portrait")
-    tags_str = ", ".join(tags)
-    text_str = build_text_string(elements)
-
-    return (
-        f"Style: {tags_str}\n"
-        f"Description: {description}\n"
-        f"Text: {text_str}\n"
-        f"Canvas: {width}x{height}, {orientation}"
-    )
-
-
-def build_lora1_output(content: dict) -> dict:
-    """Output dict for LoRA 1 from extracted content."""
-    poster_style = content.get("poster_style", {})
-    return {
-        "final_image_prompt": content.get("image_prompt", ""),
-        "typographic_strategy": poster_style.get("typographic_strategy", ""),
-        "tags": poster_style.get("tags", []),
-    }
-
-
-def build_lora2_input(
-    lora1_output: dict,
-    elements: list[dict],
-    canvas: dict,
-) -> dict:
-    """Input dict for LoRA 2 (layout generation)."""
-    width = canvas.get("width", 1000)
-    height = canvas.get("height", 1500)
-    orientation = canvas.get("orientation", "portrait")
-
-    return {
-        "canvas_width": width,
-        "canvas_height": height,
-        "orientation": orientation,
-        "design_data": lora1_output,
-        "numbered_text_list": build_numbered_text_list(elements),
-    }
-
-
-def build_lora2_output(elements: list[dict]) -> dict:
-    """Output dict for LoRA 2 — layout elements only."""
-    sorted_els = sorted(elements, key=lambda e: e.get("reading_order", 0))
-    output_elements = []
-    for i, el in enumerate(sorted_els, 1):
-        text = el.get("text", "")
-        out = {
-            "order": i,
-            "text": text,
-            "role": el.get("role", "body"),
-            "word_count": len(text.split()) if text else 0,
-            "chars_count": len(text),
-            "lines": text.count("\n") + 1,
-            "bbox": el.get("bbox", [50, 50, 950, 950]),
-            "layout": el.get("layout", "straight"),
-            "rotation": el.get("rotation", 0),
-            "color": el.get("color", [0.0, 0.0, 0.0, 1.0]),
-            "font_description": el.get("font_description", ""),
-        }
-        if "curve_strength" in el:
-            out["curve_strength"] = el["curve_strength"]
-        output_elements.append(out)
-
-    return {"elements": output_elements}
-
-
-def infer_orientation(width: int, height: int) -> str:
-    if width > height:
-        return "landscape"
-    elif width == height:
-        return "square"
+def infer_orientation(w: int, h: int) -> str:
+    if w > h: return "landscape"
+    if w == h: return "square"
     return "portrait"
 
 
 # ---------------------------------------------------------------------------
-# Main assembly
+# font_size_ratio — uses bbox, role, word count, line count
 # ---------------------------------------------------------------------------
 
-def assemble(extracted_path: str, descriptions_path: str, out_dir: str):
+_RATIO = {
+    "headline": (0.55, 0.80), "subheading": (0.40, 0.60),
+    "tagline": (0.30, 0.50), "body": (0.25, 0.45),
+}
+_RATIO_DEFAULT = (0.20, 0.35)
+
+
+def _font_size_ratio(bbox: list, role: str, word_count: int, lines: int) -> float:
+    lo, hi = _RATIO.get(role, _RATIO_DEFAULT)
+    if len(bbox) != 4:
+        return round((lo + hi) / 2, 2)
+
+    box_h = bbox[3] - bbox[1]
+    box_w = bbox[2] - bbox[0]
+
+    # Base ratio from box height relative to canvas
+    height_factor = min(max(box_h / 1000.0, 0.0), 1.0)
+    ratio = lo + height_factor * (hi - lo)
+
+    # Penalise for more text — more words/lines need smaller font to fit
+    if lines > 1:
+        ratio *= max(0.6, 1.0 - (lines - 1) * 0.12)
+    if word_count > 4 and box_w > 0:
+        density = word_count / (box_w / 1000.0)  # words per unit width
+        if density > 8:
+            ratio *= 0.75
+        elif density > 5:
+            ratio *= 0.85
+
+    return round(min(max(ratio, lo), hi), 2)
+
+
+# ---------------------------------------------------------------------------
+# Typography summary (mirrors Pipeline._summarize_typography exactly)
+# ---------------------------------------------------------------------------
+
+def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
+    _desc = {"headline": "dominant display text", "subheading": "secondary display text",
+             "body": "supporting information text", "tagline": "closing call-to-action text"}
+    parts = []
+    for el in sorted(elements, key=lambda e: e.get("reading_order", 0)):
+        role = el.get("role", "text")
+        text = el.get("text", "")
+        parts.append(
+            f"{_desc.get(role, role)} ({role}): "
+            f"{len(text.split()) if text else 0} words, "
+            f"{text.count(chr(10)) + 1} line(s), "
+            f"~{len(text)} chars"
+        )
+    result = "Layout contains: " + "; ".join(parts) + "."
+    if tags:
+        tag_str = " ".join(t.lower() for t in tags)
+        for kws, tone in [
+            (["gothic", "dark", "horror"], "gothic dark"),
+            (["playful", "fun", "children"], "playful, approachable"),
+            (["elegant", "luxury", "premium"], "elegant, refined"),
+            (["bold", "strong", "power"], "bold, impactful"),
+        ]:
+            if any(k in tag_str for k in kws):
+                result += f" Typographic tone: {tone}."
+                break
+    return result
+
+
+# ---------------------------------------------------------------------------
+# LoRA 1 — Design (matches _build_sanitized_design_input → predict_design)
+# ---------------------------------------------------------------------------
+
+def _lora1_input(desc: str, poster_style: dict, elements: list[dict], canvas: dict) -> dict:
+    brief = f"Style context: {', '.join(poster_style.get('tags', []))}"
+    strategy = poster_style.get("typographic_strategy", "")
+    if strategy:
+        brief += f"\nTypography Requirements: {strategy}"
+    brief_clean = re.split(r"(?i)typography requirements\s*:", brief)[0].strip()
+
+    return {
+        "canvas_width": canvas["width"],
+        "canvas_height": canvas["height"],
+        "orientation": canvas["orientation"],
+        "user_subject": desc,
+        "design_brief": brief_clean,
+        "typography_requirements": _summarize_typography(elements, poster_style.get("tags")),
+    }
+
+
+_META_TAGS = {"image_dominant", "limited_colour", "warm_palette",
+              "female_figure", "male_figure", "animal_subject", "urban_scene"}
+
+
+def _font_style_description(elements: list[dict]) -> str:
+    """Build a typographic description from the top elements' font_description fields."""
+    sorted_els = sorted(elements, key=lambda e: e.get("reading_order", 0))
+    descs = []
+    for el in sorted_els[:2]:
+        fd = el.get("font_description", "").strip().rstrip(".")
+        if fd:
+            descs.append(fd)
+    return "; ".join(descs) if descs else ""
+
+
+def _lora1_output(image_prompt: str, tags: list[str], elements: list[dict],
+                  palette: dict | None) -> dict:
+    out = {
+        "final_image_prompt": image_prompt,
+        "style_tags": [t for t in tags if t not in _META_TAGS][:5],
+        "font_style_tags": _font_style_description(elements),
+    }
+    if palette:
+        out["palette"] = palette
+    return out
+
+
+# ---------------------------------------------------------------------------
+# LoRA 2 — Layout (matches predict_layout input → output)
+# ---------------------------------------------------------------------------
+
+def _lora2_input(canvas: dict, design_out: dict, elements: list[dict]) -> dict:
+    numbered = []
+    for i, el in enumerate(sorted(elements, key=lambda e: e.get("reading_order", 0))):
+        text = el.get("text", "")
+        numbered.append({
+            "order": i,
+            "text": text,
+            "role": el.get("role", "body"),
+            "word_count": len(text.split()) if text else 0,
+            "chars_count": len(text),
+            "lines": text.count("\n") + 1,
+        })
+    return {
+        "canvas": {"width": canvas["width"], "height": canvas["height"]},
+        "design": design_out,
+        "elements": numbered,
+    }
+
+
+def _lora2_output(elements: list[dict]) -> dict:
+    out = []
+    for i, el in enumerate(sorted(elements, key=lambda e: e.get("reading_order", 0))):
+        text = el.get("text", "")
+        role = el.get("role", "body")
+        bbox = el.get("bbox", [50, 50, 950, 950])
+        word_count = len(text.split()) if text else 0
+        lines = text.count("\n") + 1
+        entry = {
+            "order": i,
+            "text": text,
+            "role": role,
+            "word_count": word_count,
+            "chars_count": len(text),
+            "lines": lines,
+            "bbox": bbox,
+            "layout": el.get("layout", "straight"),
+            "rotation": el.get("rotation", 0),
+            "alignment": el.get("alignment", "left"),
+            "font_size_ratio": _font_size_ratio(bbox, role, word_count, lines),
+            "color": el.get("color", [0.0, 0.0, 0.0, 1.0]),
+        }
+        cs = el.get("curve_strength")
+        if cs:
+            entry["curve_strength"] = cs
+        out.append(entry)
+    return {"elements": out}
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def assemble(extracted_path: str, descriptions_path: str, out_dir: str,
+             prompts_path: str = None, palettes_path: str = None):
     print("Loading extracted data...")
     extracted = load_jsonl(extracted_path)
 
     print("Loading descriptions...")
     descriptions = load_jsonl(descriptions_path)
+    desc_index = {d["image"]: d["inputs"] for d in descriptions if "image" in d and "inputs" in d}
 
-    # Index descriptions by image filename
-    desc_index = {
-        d["image"]: d["inputs"]
-        for d in descriptions
-        if "image" in d and "inputs" in d
-    }
+    # Optional: SDXL-converted prompts
+    prompt_index = {}
+    if prompts_path:
+        print("Loading converted prompts...")
+        for rec in load_jsonl(prompts_path):
+            if "image" in rec and "sdxl_prompt" in rec:
+                prompt_index[rec["image"]] = rec["sdxl_prompt"]
+        print(f"  {len(prompt_index)} converted prompts loaded")
 
-    lora1_records = []
-    lora2_records = []
-    skipped = 0
+    # Optional: extracted palettes
+    palette_index = {}
+    if palettes_path:
+        print("Loading palettes...")
+        for rec in load_jsonl(palettes_path):
+            if "image" in rec and "palette" in rec:
+                palette_index[rec["image"]] = rec["palette"]
+        print(f"  {len(palette_index)} palettes loaded")
+
+    lora1_records, lora2_records, skipped = [], [], 0
 
     for record in extracted:
         image = record.get("image", "")
         size = record.get("size", [1000, 1500])
-        width, height = size[0], size[1]
-        orientation = infer_orientation(width, height)
-        canvas = {"width": width, "height": height, "orientation": orientation}
+        w, h = size[0], size[1]
+        canvas = {"width": w, "height": h, "orientation": infer_orientation(w, h)}
 
-        # Parse content
         try:
             content = parse_content(record.get("content", {}))
         except (json.JSONDecodeError, TypeError) as e:
-            print(f"  SKIP {image} — content parse error: {e}")
+            print(f"  SKIP {image} — parse error: {e}")
             skipped += 1
             continue
 
@@ -200,57 +283,49 @@ def assemble(extracted_path: str, descriptions_path: str, out_dir: str):
         subject = poster_style.get("subject", "")
 
         if not tags or not elements or not content.get("image_prompt"):
-            print(f"  SKIP {image} — missing tags, elements, or image_prompt")
+            print(f"  SKIP {image} — missing tags/elements/image_prompt")
             skipped += 1
             continue
 
-        # Get description variations — fall back to subject if not yet generated
-        input_descriptions = desc_index.get(image)
-        if not input_descriptions:
-            print(f"  WARN {image} — no generated descriptions, using subject as fallback")
-            input_descriptions = [subject] if subject else []
-
-        if not input_descriptions:
-            print(f"  SKIP {image} — no descriptions available")
+        descs = desc_index.get(image, [subject] if subject else [])
+        if not descs:
+            print(f"  SKIP {image} — no descriptions")
             skipped += 1
             continue
 
-        # Build shared outputs
-        lora1_out = build_lora1_output(content)
-        lora2_out = build_lora2_output(elements)
+        # Use converted SDXL prompt if available, otherwise fall back to extracted
+        image_prompt = prompt_index.get(image, content.get("image_prompt", ""))
+        palette = palette_index.get(image)
 
-        # One training pair per description variation
-        for desc in input_descriptions:
+        l1_out = _lora1_output(image_prompt, tags, elements, palette)
+        l2_out = _lora2_output(elements)
+
+        for desc in descs:
             lora1_records.append({
                 "image": image,
-                "input": build_lora1_input(desc, tags, elements, canvas),
-                "output": lora1_out,
+                "input": _lora1_input(desc, poster_style, elements, canvas),
+                "output": l1_out,
             })
             lora2_records.append({
                 "image": image,
-                "input": build_lora2_input(lora1_out, elements, canvas),
-                "output": lora2_out,
+                "input": _lora2_input(canvas, l1_out, elements),
+                "output": l2_out,
             })
 
-    print(f"\nAssembly complete — {skipped} records skipped")
-    print(f"  LoRA 1: {len(lora1_records)} training pairs")
-    print(f"  LoRA 2: {len(lora2_records)} training pairs")
+    print(f"\nDone — {skipped} skipped")
+    print(f"  LoRA 1: {len(lora1_records)} pairs")
+    print(f"  LoRA 2: {len(lora2_records)} pairs")
 
     write_jsonl(lora1_records, f"{out_dir}/lora1_design_training.jsonl")
     write_jsonl(lora2_records, f"{out_dir}/lora2_layout_training.jsonl")
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Assemble LoRA training data from extracted poster JSON"
-    )
-    parser.add_argument("--extracted", required=True, help="Path to extracted_data.jsonl")
+    parser = argparse.ArgumentParser(description="Assemble LoRA training data")
+    parser.add_argument("--extracted", required=True, help="Path to training_data_source.jsonl")
     parser.add_argument("--descriptions", required=True, help="Path to descriptions.jsonl")
+    parser.add_argument("--prompts", default=None, help="Path to converted_prompts.jsonl (optional)")
+    parser.add_argument("--palettes", default=None, help="Path to palettes.jsonl (optional)")
     parser.add_argument("--out_dir", default="./training", help="Output directory")
     args = parser.parse_args()
-
-    assemble(args.extracted, args.descriptions, args.out_dir)
+    assemble(args.extracted, args.descriptions, args.out_dir, args.prompts, args.palettes)
