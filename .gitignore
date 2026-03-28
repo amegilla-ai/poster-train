@@ -10,3 +10,6 @@
 /backups
 .aider*
 /unsloth_compiled_cache
+*.arrow
+/training/lora3_vlm_unsloth/
+/lora_adapters/
