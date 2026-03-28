@@ -1,0 +1,72 @@
+==((====))==  Unsloth 2026.3.15: Fast Qwen3_5 patching. Transformers: 5.3.0.
+   \\   /|    NVIDIA GB10. Num GPUs = 1. Max memory: 121.69 GB. Platform: Linux.
+O^O/ \_/ \    Torch: 2.10.0+cu130. CUDA: 12.1. CUDA Toolkit: 13.0. Triton: 3.6.0
+\        /    Bfloat16 = TRUE. FA [Xformers = None. FA2 = False]
+ "-____-"     Free license: http://github.com/unslothai/unsloth
+Unsloth: Fast downloading is enabled - ignore downloading bars which are red colored!
+The fast path is not available because one of the required library is not installed. Falling back to torch implementation. To install follow https://github.com/fla-org/flash-linear-attention#installation and https://github.com/Dao-AILab/causal-conv1d
+Loading weights: 100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 760/760 [01:37<00:00,  7.80it/s]
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/generation_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/generation_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/chat_template.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/chat_template.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/audio_tokenizer_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/audio_tokenizer_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+[huggingface_hub.file_download|ERROR]Could not cache non-existence of file. Will ignore error and continue. Error: [Errno 13] Permission denied: '/home/haidij/.cache/huggingface/hub/models--Qwen--Qwen3.5-9B/.no_exist/c202236235762e1c871ad0ccb60c8ee5ba337b9a/processor_config.json'
+{"timestamp": "2026-03-27T09:56:43.133642Z", "level": "info", "event": "Loaded text model"}
+{"timestamp": "2026-03-27T09:56:43.133723Z", "level": "info", "event": "Model loaded successfully"}
+{"timestamp": "2026-03-27T09:56:43.133759Z", "level": "info", "event": "Configuring LoRA adapters (r=16, alpha=16)...\n"}
+{"timestamp": "2026-03-27T09:56:43.133770Z", "level": "info", "event": "Gradient checkpointing: unsloth (type: str)\n"}
+{"timestamp": "2026-03-27T09:56:43.133779Z", "level": "info", "event": "Text model LoRA configuration:"}
+{"timestamp": "2026-03-27T09:56:43.133788Z", "level": "info", "event": "  - Target modules: ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']\n"}
+Unsloth: Making `model.base_model.model.model.language_model` require gradients
+{"timestamp": "2026-03-27T09:56:45.209350Z", "level": "info", "event": "LoRA adapters configured successfully\n"}
+{"timestamp": "2026-03-27T09:56:45.209659Z", "level": "info", "event": "Configuring data collator...\n"}
+{"timestamp": "2026-03-27T09:56:45.209686Z", "level": "info", "event": "[DEBUG] learning_rate from training_args: 0.0002 (type: float)\n"}
+{"timestamp": "2026-03-27T09:56:45.209741Z", "level": "info", "event": "[DEBUG] dataset_num_proc=5 (is_audio=False, is_audio_vlm=False, _cuda_audio_used=False)"}
+{"timestamp": "2026-03-27T09:56:45.209752Z", "level": "info", "event": "Using warmup_steps: 5\n"}
+{"timestamp": "2026-03-27T09:56:45.209759Z", "level": "info", "event": "Training for 4 epochs\n"}
+{"timestamp": "2026-03-27T09:56:45.209765Z", "level": "info", "event": "No eval dataset \u2014 evaluation disabled\n"}
+{"timestamp": "2026-03-27T09:56:45.209772Z", "level": "info", "event": "Configuring text model training parameters\n"}
+{"timestamp": "2026-03-27T09:56:45.209779Z", "level": "info", "event": "Sequence packing: disabled\n"}
+{"timestamp": "2026-03-27T09:56:45.209790Z", "level": "info", "event": "The configuration is: {'per_device_train_batch_size': 8, 'gradient_accumulation_steps': 4, 'num_train_epochs': 4, 'learning_rate': 0.0002, 'fp16': False, 'bf16': True, 'logging_steps': 1, 'weight_decay': 0.01, 'seed': 3407, 'output_dir': '/home/haidij/.unsloth/studio/outputs/Qwen_Qwen3.5-9B_1774605405', 'report_to': 'none', 'include_num_input_tokens_seen': True, 'dataset_num_proc': 5, 'max_seq_length': 1024, 'warmup_steps': 5, 'save_steps': 30, 'save_strategy': 'steps', 'optim': 'adamw_8bit', 'lr_scheduler_type': 'linear', 'dataset_text_field': 'text', 'packing': False}"}
+{"timestamp": "2026-03-27T09:56:45.209800Z", "level": "info", "event": "Training configuration prepared\n"}
+{"timestamp": "2026-03-27T09:56:45.209814Z", "level": "info", "event": "  \u26a0\ufe0f Unwrapping Processor \u2192 raw tokenizer for text-only SFTTrainer"}
+Unsloth: Tokenizing ["text"] (num_proc=5):   0%|                                                                                                        | 0/3114 [00:00<?, ? examples/s]/home/haidij/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/multiprocess/popen_fork.py:66: DeprecationWarning: This process (pid=79336) is multi-threaded, use of fork() may lead to deadlocks in the child.
+  self.pid = os.fork()
+Unsloth: Tokenizing ["text"] (num_proc=5): 100%|███████████████████████████████████████████████████████████████████████████████████████████| 3114/3114 [00:02<00:00, 1510.42 examples/s]
+{"timestamp": "2026-03-27T09:56:47.572395Z", "level": "info", "event": "Trainer initialized\n"}
+{"timestamp": "2026-03-27T09:56:47.572546Z", "level": "info", "event": "Training on full sequences (including prompts)\n"}
+{"timestamp": "2026-03-27T09:56:47.572769Z", "level": "info", "event": "Starting training...\n"}
+The tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'eos_token_id': 248046}.
+==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1
+   \\   /|    Num examples = 3,114 | Num Epochs = 4 | Total steps = 392
+O^O/ \_/ \    Batch size per device = 8 | Gradient accumulation steps = 4
+\        /    Data Parallel GPUs = 1 | Total batch size (8 x 4 x 1) = 32
+ "-____-"     Trainable parameters = 29,097,984 of 9,438,911,728 (0.31% trained)
+  0%|                                                                                                                                                           | 0/392 [00:00<?, ?it/s]/home/haidij/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/torch/utils/data/_utils/pin_memory.py:57: DeprecationWarning: The argument 'device' of Tensor.pin_memory() is deprecated. Please do not pass this argument. (Triggered internally at /pytorch/aten/src/ATen/native/Memory.cpp:46.)
+  return data.pin_memory(device)
+/home/haidij/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/torch/utils/data/_utils/pin_memory.py:57: DeprecationWarning: The argument 'device' of Tensor.is_pinned() is deprecated. Please do not pass this argument. (Triggered internally at /pytorch/aten/src/ATen/native/Memory.cpp:31.)
+  return data.pin_memory(device)
+Unsloth: Will smartly offload gradients to save VRAM!
+{'loss': '2.076', 'grad_norm': '2.206', 'learning_rate': '0', 'epoch': '0.01026', 'num_input_tokens_seen': 22976, 'train_runtime': '85.7', 'train_tokens_per_second': '268.1'}          
+  0%|▎                                                                                                                                                | 1/392 [01:25<9:18:28, 85.70s/it]/home/haidij/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/torch/utils/data/_utils/pin_memory.py:57: DeprecationWarning: The argument 'device' of Tensor.pin_memory() is deprecated. Please do not pass this argument. (Triggered internally at /pytorch/aten/src/ATen/native/Memory.cpp:46.)
+  return data.pin_memory(device)
+/home/haidij/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/torch/utils/data/_utils/pin_memory.py:57: DeprecationWarning: The argument 'device' of Tensor.is_pinned() is deprecated. Please do not pass this argument. (Triggered internally at /pytorch/aten/src/ATen/native/Memory.cpp:31.)
+  return data.pin_memory(device)
+{'loss': '2.097', 'grad_norm': '1.278', 'learning_rate': '4e-05', 'epoch': '0.02051', 'num_input_tokens_seen': 44808, 'train_runtime': '148.7', 'train_tokens_per_second': '301.2'}     
+{'loss': '2.03', 'grad_norm': '1.292', 'learning_rate': '8e-05', 'epoch': '0.03077', 'num_input_tokens_seen': 67776, 'train_runtime': '216.8', 'train_tokens_per_second': '312.6'}      
+{'loss': '1.947', 'grad_norm': '0.6894', 'learning_rate': '0.00012', 'epoch': '0.04103', 'num_input_tokens_seen': 93120, 'train_runtime': '291.2', 'train_tokens_per_second': '319.8'} 

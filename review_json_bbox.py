@@ -32,6 +32,39 @@ def hex_to_rgba(hex_color):
     hex_color = hex_color.lstrip("#")
     return [int(hex_color[0:2],16)/255, int(hex_color[2:4],16)/255, int(hex_color[4:6],16)/255, 1.0]
 
+# ✅ NEW: Palette display
+def show_palette(palette):
+    if not palette:
+        st.warning("No palette available")
+        return
+
+    def color_box(label, rgba):
+        if not rgba:
+            return
+        hex_color = rgba_to_hex(rgba)
+        st.markdown(
+            f"""
+            <div style="display:flex;align-items:center;margin-bottom:6px;">
+                <div style="
+                    width:20px;height:20px;
+                    background:{hex_color};
+                    border:1px solid #ccc;
+                    margin-right:8px;">
+                </div>
+                <span style="font-size:12px;">{label}</span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    color_box("Primary", palette.get("primary"))
+    color_box("Secondary", palette.get("secondary"))
+    color_box("Accent", palette.get("accent"))
+    color_box("Font (light bg)", palette.get("font_on_light"))
+    color_box("Font (dark bg)", palette.get("font_on_dark"))
+
+    st.markdown(f"**Tone:** {palette.get('background_tone', 'unknown')}")
+
 # 3. DATA FUNCTIONS
 def load_data():
     if not os.path.exists(FILE_PATH): return []
@@ -45,9 +78,8 @@ def load_data():
     return valid_records
 
 def save_data():
-    # Flush all widget values into session state data
     for ridx, record in enumerate(st.session_state.data):
-        # Flush poster style fields
+
         if f"subject_{ridx}" in st.session_state:
             record['content']['poster_style']['subject'] = st.session_state[f"subject_{ridx}"]
         if f"typo_{ridx}" in st.session_state:
@@ -58,37 +90,36 @@ def save_data():
         elements = record['content'].get('elements', [])
         for i, item in enumerate(elements):
             for field, key in [
-                ('text',             f"text_{ridx}_{i}"),
+                ('text', f"text_{ridx}_{i}"),
                 ('font_description', f"font_{ridx}_{i}"),
-                ('role',             f"role_{ridx}_{i}"),
-                ('alignment',        f"align_{ridx}_{i}"),
-                ('layout',           f"layout_{ridx}_{i}"),
-                ('rotation',         f"rot_{ridx}_{i}"),
-                ('curve_strength',   f"curve_{ridx}_{i}"),
-                ('reading_order',    f"eo_{ridx}_{i}"),
+                ('role', f"role_{ridx}_{i}"),
+                ('alignment', f"align_{ridx}_{i}"),
+                ('layout', f"layout_{ridx}_{i}"),
+                ('rotation', f"rot_{ridx}_{i}"),
+                ('curve_strength', f"curve_{ridx}_{i}"),
+                ('reading_order', f"eo_{ridx}_{i}"),
             ]:
                 if key in st.session_state:
                     item[field] = st.session_state[key]
+
             for j, coord in enumerate(['x1', 'y1', 'x2', 'y2']):
                 key = f"{coord}_{ridx}_{i}"
                 if key in st.session_state:
                     item['bbox'][j] = st.session_state[key]
+
             color_key = f"color_{ridx}_{i}"
             if color_key in st.session_state:
                 item['color'] = hex_to_rgba(st.session_state[color_key])
 
-        # Remove flagged deletions and clean up any _delete keys
         record['content']['elements'] = [
             {k: v for k, v in el.items() if k != '_delete'}
             for el in elements if not el.get('_delete', False)
         ]
 
-    # Write to disk
     with open(FILE_PATH, 'w', encoding='utf-8') as f:
         for record in st.session_state.data:
             f.write(json.dumps(record) + '\n')
 
-    # Reload fresh from disk
     st.session_state.data = load_data()
     st.toast("✅ Saved")
     st.rerun()
@@ -146,67 +177,46 @@ def go_next():
 # COLUMN 1 — IMAGE
 with col1:
     st.markdown(f"### 🖼️ [{idx + 1}/{len(data)}] {record['image']}")
+
     prev_c, save_c, redo_c, remove_c, next_c = st.columns([1, 2, 1, 1, 1])
-    prev_c.button("⬅️", use_container_width=True, on_click=go_prev, help="Previous")
-    next_c.button("➡️", use_container_width=True, on_click=go_next, help="Next")
+    prev_c.button("⬅️", use_container_width=True, on_click=go_prev)
+    next_c.button("➡️", use_container_width=True, on_click=go_next)
 
     if save_c.button("💾 SAVE", type="primary", use_container_width=True):
         save_data()
 
-    if redo_c.button("🔄", use_container_width=True, help="Add to Redo Queue"):
-        with open('redo_queue.txt', 'a', encoding='utf-8') as f:
-            f.write(record.get('image_path', record['image']) + '\n')
-        st.toast(f"✅ Added {record['image']} to redo queue")
-
-    if remove_c.button("🗑️", use_container_width=True, help="Remove Record"):
-        st.session_state['confirm_remove'] = True
-
-    if st.session_state.get('confirm_remove'):
-        st.warning(f"Remove **{record['image']}** from dataset?")
-        c1, c2 = st.columns(2)
-        if c1.button("✅ Confirm", key="confirm_remove_yes"):
-            with open('removed_records.jsonl', 'a', encoding='utf-8') as f:
-                f.write(json.dumps(record) + '\n')
-            st.session_state.data.pop(idx)
-            with open(FILE_PATH, 'w', encoding='utf-8') as f:
-                for r in st.session_state.data:
-                    f.write(json.dumps(r) + '\n')
-            st.session_state.index = min(idx, len(st.session_state.data) - 1)
-            st.session_state['confirm_remove'] = False
-            st.rerun()
-        if c2.button("❌ Cancel", key="confirm_remove_no"):
-            st.session_state['confirm_remove'] = False
-            st.rerun()
-
     img_path = record.get('image_path', '')
     if os.path.exists(img_path):
         img = Image.open(img_path).convert("RGB")
-        W_file, H_file = img.size
 
         if show_bboxes:
             draw = ImageDraw.Draw(img)
-            visible = [el for el in record['content'].get('elements', []) if not el.get('_delete')]
-            for i, item in enumerate(visible):
+            for item in record['content'].get('elements', []):
+                if item.get('_delete'):
+                    continue
                 b = item['bbox']
-                x1 = int((b[0]/1000)*W_file)
-                y1 = int((b[1]/1000)*H_file)
-                x2 = int((b[2]/1000)*W_file)
-                y2 = int((b[3]/1000)*H_file)
+                W, H = img.size
+                x1 = int((b[0]/1000)*W)
+                y1 = int((b[1]/1000)*H)
+                x2 = int((b[2]/1000)*W)
+                y2 = int((b[3]/1000)*H)
                 draw.rectangle([x1, y1, x2, y2], outline="red", width=3)
-                label = f"E{i+1}"
-                pad, tw, th = 3, len(label) * 7, 13
-                draw.rectangle([x1, y1, x1 + tw + pad*2, y1 + th + pad*2], fill="red")
-                draw.text((x1 + pad, y1 + pad), label, fill="white")
 
         st.image(img, width=img_width)
 
-# COLUMN 2 — STYLE
+# COLUMN 2 — STYLE + PALETTE
 with col2:
     st.markdown("### 🎨 Style & Tags")
+
+    # ✅ NEW PALETTE PANEL
+    st.markdown("#### 🎨 Extracted Palette")
+    show_palette(record.get("palette"))
+    st.markdown("---")
+
     style = record['content'].get('poster_style', {})
-    style['subject'] = st.text_area("Subject", style.get('subject', ''), height=180, key=f"subject_{idx}")
-    style['typographic_strategy'] = st.text_area("Typography Strategy", style.get('typographic_strategy', ''), height=300, key=f"typo_{idx}")
-    record['content']['image_prompt'] = st.text_area("Image Prompt", record['content'].get('image_prompt', ''), height=300, key=f"imgprompt_{idx}")
+    style['subject'] = st.text_area("Subject", style.get('subject', ''), key=f"subject_{idx}")
+    style['typographic_strategy'] = st.text_area("Typography Strategy", style.get('typographic_strategy', ''), key=f"typo_{idx}")
+    record['content']['image_prompt'] = st.text_area("Image Prompt", record['content'].get('image_prompt', ''), key=f"imgprompt_{idx}")
 
 # COLUMN 3 — ELEMENTS
 with col3:

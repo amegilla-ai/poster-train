@@ -134,18 +134,22 @@ def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
 # LoRA 1 — Design (matches _build_sanitized_design_input → predict_design)
 # ---------------------------------------------------------------------------
 
-def _lora1_input(desc: str, poster_style: dict, elements: list[dict], canvas: dict) -> dict:
+def _lora1_input(desc: dict | str, poster_style: dict, elements: list[dict], canvas: dict) -> dict:
     tags = poster_style.get("tags", [])
-    style_only = [t for t in tags if t not in _META_TAGS]
-    readable_tags = ", ".join(t.replace("_", " ") for t in style_only)
-    brief = f"Base Style: {readable_tags} aesthetic"
+    if isinstance(desc, dict):
+        user_subject = desc.get("user_subject", "")
+        design_brief = desc.get("design_brief", "")
+    else:
+        # Legacy: plain string description, no design_brief available
+        user_subject = desc
+        design_brief = ""
 
     return {
         "canvas_width": canvas["width"],
         "canvas_height": canvas["height"],
         "orientation": canvas["orientation"],
-        "user_subject": desc,
-        "design_brief": brief,
+        "user_subject": user_subject,
+        "design_brief": design_brief,
         "typography_requirements": _summarize_typography(elements, tags),
     }
 
@@ -187,15 +191,22 @@ def _lora2_input(canvas: dict, design_out: dict, elements: list[dict]) -> dict:
         text = el.get("text", "")
         numbered.append({
             "order": i,
-            "text": text,
             "role": el.get("role", "body"),
             "word_count": len(text.split()) if text else 0,
             "chars_count": len(text),
             "lines": text.count("\n") + 1,
         })
+    # Strip final_image_prompt — layout doesn't need it and it hurts generalisation
+    design_context = {k: v for k, v in design_out.items() if k != "final_image_prompt"}
+    total_words = sum(e["word_count"] for e in numbered)
+    total_lines = sum(e["lines"] for e in numbered)
+    total_chars = sum(e["chars_count"] for e in numbered)
     return {
         "canvas": {"width": canvas["width"], "height": canvas["height"]},
-        "design": design_out,
+        "design": design_context,
+        "total_words": total_words,
+        "total_lines": total_lines,
+        "total_chars": total_chars,
         "elements": numbered,
     }
 
@@ -210,7 +221,6 @@ def _lora2_output(elements: list[dict]) -> dict:
         lines = text.count("\n") + 1
         entry = {
             "order": i,
-            "text": text,
             "role": role,
             "word_count": word_count,
             "chars_count": len(text),
@@ -247,7 +257,9 @@ def assemble(extracted_path: str, descriptions_path: str, out_dir: str,
     if prompts_path:
         print("Loading converted prompts...")
         for rec in load_jsonl(prompts_path):
-            if "image" in rec and "sdxl_prompt" in rec:
+            if "image" in rec and "flux_prompt" in rec:
+                prompt_index[rec["image"]] = rec["flux_prompt"]
+            elif "image" in rec and "sdxl_prompt" in rec:
                 prompt_index[rec["image"]] = rec["sdxl_prompt"]
         print(f"  {len(prompt_index)} converted prompts loaded")
 
@@ -320,10 +332,10 @@ def assemble(extracted_path: str, descriptions_path: str, out_dir: str,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Assemble LoRA training data")
-    parser.add_argument("--extracted", required=True, help="Path to training_data_source.jsonl")
-    parser.add_argument("--descriptions", required=True, help="Path to descriptions.jsonl")
-    parser.add_argument("--prompts", default=None, help="Path to converted_prompts.jsonl (optional)")
-    parser.add_argument("--palettes", default=None, help="Path to palettes.jsonl (optional)")
-    parser.add_argument("--out_dir", default="./training", help="Output directory")
+    parser.add_argument("--extracted", default="../data/training_data_source.jsonl", help="Path to training_data_source.jsonl")
+    parser.add_argument("--descriptions", default="../data/descriptions.jsonl", help="Path to descriptions.jsonl")
+    parser.add_argument("--prompts", default="../data/converted_prompts.jsonl", help="Path to converted_prompts.jsonl (optional)")
+    parser.add_argument("--palettes", default="../data/palettes.jsonl", help="Path to palettes.jsonl (optional)")
+    parser.add_argument("--out_dir", default="../training", help="Output directory")
     args = parser.parse_args()
     assemble(args.extracted, args.descriptions, args.out_dir, args.prompts, args.palettes)

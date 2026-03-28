@@ -18,41 +18,75 @@ from pathlib import Path
 from PIL import Image
 
 
-def extract_palette(image_path: str, k: int = 5, sample_pixels: int = 10000) -> dict | None:
+def extract_palette(image_path: str, k: int = 8, sample_pixels: int = 10000) -> dict | None:
     try:
         img = Image.open(image_path).convert("RGB")
     except Exception as e:
         print(f"    Can't open: {e}")
         return None
 
-    # Downsample for speed
-    pixels = np.array(img).reshape(-1, 3).astype(np.float32)
+    arr = np.array(img)
+    h, w = arr.shape[:2]
+
+    # --- Identify background via edge pixels (border ring ~3% of shortest side) ---
+    border = max(2, int(min(h, w) * 0.03))
+    edge_pixels = np.concatenate([
+        arr[:border, :].reshape(-1, 3),
+        arr[-border:, :].reshape(-1, 3),
+        arr[:, :border].reshape(-1, 3),
+        arr[:, -border:].reshape(-1, 3),
+    ]).astype(np.float32)
+    edge_centers, _ = _kmeans(edge_pixels, k=3, max_iter=15)
+    # Background = the edge cluster with most pixels (by re-assigning full edge set)
+    edge_dists = np.linalg.norm(edge_pixels[:, None] - edge_centers[None, :], axis=2)
+    edge_labels = np.argmin(edge_dists, axis=1)
+    edge_counts = np.bincount(edge_labels, minlength=3)
+    bg_center = edge_centers[np.argmax(edge_counts)]
+
+    # --- Sample interior pixels for the design palette ---
+    pixels = arr.reshape(-1, 3).astype(np.float32)
     if len(pixels) > sample_pixels:
         idx = np.random.default_rng(42).choice(len(pixels), sample_pixels, replace=False)
         pixels = pixels[idx]
 
-    # Simple k-means
     centers, labels = _kmeans(pixels, k)
 
-    # Sort clusters by size (largest first = likely background)
+    # Sort by cluster size
     counts = np.bincount(labels, minlength=k)
     order = np.argsort(-counts)
     centers = centers[order]
-    counts = counts[order]
 
     # Normalize to 0-1
-    colors = [[round(c / 255.0, 2) for c in center] + [1.0] for center in centers]
+    colors_raw = [[float(round(float(c) / 255.0, 2)) for c in center] + [1.0] for center in centers]
 
-    # Background = largest cluster, primary = 2nd, secondary = 3rd, accent = most saturated remaining
-    bg_color = colors[0]
-    primary = colors[1] if len(colors) > 1 else colors[0]
-    secondary = colors[2] if len(colors) > 2 else primary
-    accent = max(colors[3:] if len(colors) > 3 else colors[1:],
-                 key=lambda c: max(c[:3]) - min(c[:3]))
+    # Deduplicate perceptually similar clusters (merge if RGB distance < 0.08)
+    colors = []
+    for c in colors_raw:
+        if not any(sum((a - b) ** 2 for a, b in zip(c[:3], x[:3])) ** 0.5 < 0.08 for x in colors):
+            colors.append(c)
 
-    # Background tone from luminance
-    bg_lum = 0.299 * bg_color[0] + 0.587 * bg_color[1] + 0.114 * bg_color[2]
-    bg_warmth = bg_color[0] - bg_color[2]  # red minus blue
+    # Find which cluster is closest to the detected background
+    bg_idx = int(np.argmin([
+        np.linalg.norm(np.array(c[:3]) * 255 - bg_center)
+        for c in colors
+    ]))
+    bg_color = colors[bg_idx]
+
+    # Remaining clusters ordered by size
+    design_colors = [c for i, c in enumerate(colors) if i != bg_idx]
+
+    primary = design_colors[0] if design_colors else bg_color
+    secondary = design_colors[1] if len(design_colors) > 1 else primary
+
+    # Accent = highest saturation across design colors, excluding primary to avoid duplicate
+    accent_candidates = [c for c in design_colors if c != primary] or design_colors
+    accent = max(accent_candidates, key=lambda c: max(c[:3]) - min(c[:3]))
+
+    def _color_dist(a, b):
+        return sum((x - y) ** 2 for x, y in zip(a[:3], b[:3])) ** 0.5
+
+    # Background tone — use bg_color from edge detection
+    bg_warmth = bg_color[0] - bg_color[2]
     if bg_warmth > 0.08:
         tone = "warm"
     elif bg_warmth < -0.08:
@@ -60,13 +94,21 @@ def extract_palette(image_path: str, k: int = 5, sample_pixels: int = 10000) -> 
     else:
         tone = "neutral"
 
-    # Font colors based on contrast against background
-    if bg_lum > 0.5:
-        font_on_light = _pick_dark_font(colors)
+    # For font decisions use the dominant overall color (colors[0] = largest cluster),
+    # which reflects what most of the poster looks like rather than just the edge border.
+    dominant = colors[0]
+    dominant_lum = 0.299 * dominant[0] + 0.587 * dominant[1] + 0.114 * dominant[2]
+
+    # Font candidates: exclude colors too close to the dominant color
+    font_candidates = [c for c in colors if _color_dist(c, dominant) > 0.15] or colors
+
+    if dominant_lum > 0.5:
+        font_on_light = _pick_dark_font(font_candidates)
         font_on_dark = [0.95, 0.95, 0.95, 1.0]
     else:
         font_on_light = [0.1, 0.1, 0.1, 1.0]
-        font_on_dark = _pick_light_font(colors)
+        picked = _pick_light_font(font_candidates)
+        font_on_dark = picked if _color_dist(picked, dominant) > 0.15 else [0.95, 0.95, 0.95, 1.0]
 
     return {
         "primary": primary,
@@ -85,7 +127,7 @@ def _pick_dark_font(colors: list) -> list:
     for c in colors:
         lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
         if lum < best_lum and lum < 0.4:
-            best = [round(v, 2) for v in c]
+            best = [float(round(v, 2)) for v in c]
             best_lum = lum
     return best
 
@@ -97,12 +139,12 @@ def _pick_light_font(colors: list) -> list:
     for c in colors:
         lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
         if lum > best_lum and lum > 0.6:
-            best = [round(v, 2) for v in c]
+            best = [float(round(v, 2)) for v in c]
             best_lum = lum
     return best
 
 
-def _kmeans(pixels: np.ndarray, k: int, max_iter: int = 20) -> tuple:
+def _kmeans(pixels: np.ndarray, k: int, max_iter: int = 25) -> tuple:
     """Minimal k-means — no sklearn dependency."""
     rng = np.random.default_rng(42)
     idx = rng.choice(len(pixels), k, replace=False)
@@ -166,7 +208,7 @@ def main(input_path: str, output_path: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract palettes from poster images")
-    parser.add_argument("--input", required=True, help="Path to training_data_source.jsonl")
-    parser.add_argument("--output", default="palettes.jsonl", help="Output path")
+    parser.add_argument("--input", default="../data/training_data_source.jsonl", help="Path to training_data_source.jsonl")
+    parser.add_argument("--output", default="../data/palettes.jsonl", help="Output path")
     args = parser.parse_args()
     main(args.input, args.output)

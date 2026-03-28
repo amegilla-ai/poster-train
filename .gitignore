@@ -9,3 +9,4 @@
 *.json
 /backups
 .aider*
+/unsloth_compiled_cache

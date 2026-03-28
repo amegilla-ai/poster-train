@@ -9,7 +9,7 @@ A pipeline for extracting structured training data from historical poster images
 The pipeline has two phases:
 
 1. **Extraction** — A VLM analyses poster images and extracts structured JSON (typography, style, bounding boxes, image descriptions). A Streamlit app lets you review and curate the results.
-2. **Assembly** — The curated data is enriched (SDXL prompt conversion, palette extraction, input description generation) and assembled into training pairs that exactly match the JSON structures the poster-gen pipeline sends to and receives from each LoRA at inference time.
+2. **Assembly** — The curated data is enriched (Flux Klein prompt conversion, palette extraction, input description generation) and assembled into training pairs that exactly match the JSON structures the poster-gen pipeline sends to and receives from each LoRA at inference time.
 
 ---
 
@@ -31,8 +31,8 @@ The pipeline has two phases:
 
 | File | Purpose |
 |------|---------|
-| `generate_descriptions.py` | Generates 3 synthetic user descriptions per poster via LLM |
-| `convert_image_prompts.py` | Converts extracted descriptions into SDXL-optimised prompts via LLM |
+| `generate_descriptions.py` | Generates 3 synthetic user descriptions per poster via LLM (subject + style brief per variation) |
+| `convert_image_prompts.py` | Converts extracted descriptions into Flux Klein-optimised prompts via LLM |
 | `extract_palettes.py` | Extracts color palettes from poster images via k-means (no LLM) |
 | `assemble_training_data.py` | Combines all sources into final LoRA training JSONL files |
 
@@ -127,14 +127,14 @@ Features: bounding box overlay, element editing, record removal, redo queue. See
 
 ---
 
-## Phase 2: Assembly
+## Phase 2: Assembly (run from project root, not inside container)
 
 Once extraction is complete and reviewed, run these steps to produce final training data. All scripts are resumable — they skip already-processed records.
 
 ### 1. Extract palettes (no LLM needed)
 
 ```bash
-python extract_palettes.py --input training_data_source.jsonl --output palettes.jsonl
+cd pipeline && python extract_palettes.py
 ```
 
 Runs k-means clustering on each poster image to extract `primary`, `secondary`, `accent` colors, `background_tone`, `font_on_light`, and `font_on_dark`. Fast — a few seconds per image.
@@ -142,36 +142,25 @@ Runs k-means clustering on each poster image to extract `primary`, `secondary`, 
 ### 2. Generate input descriptions (needs LLM)
 
 ```bash
-python generate_descriptions.py \
-  --extracted training_data_source.jsonl \
-  --out descriptions.jsonl \
-  --api_url http://localhost:8000/v1/chat/completions \
-  --model QuantTrio/Qwen3-VL-32B-Instruct-AWQ
+cd pipeline && python generate_descriptions.py --api_url http://localhost:8000/v1/chat/completions --model QuantTrio/Qwen3.5-9B-AWQ --workers 20
 ```
 
-Generates 3 synthetic user descriptions per poster (vague, moderate, detailed) to simulate what real users would type into the poster-gen UI.
+Generates 3 synthetic user input variations per poster. Each variation has two fields matching the inference UI:
+- `user_subject` — what the poster is about (vague/moderate/detailed across variations)
+- `design_brief` — the desired style, mood, and era in natural language
 
-### 3. Convert image prompts to SDXL format (needs LLM)
+### 3. Convert image prompts to Flux Klein format (needs LLM)
 
 ```bash
-python convert_image_prompts.py \
-  --input training_data_source.jsonl \
-  --output converted_prompts.jsonl \
-  --api_url http://localhost:8000/v1/chat/completions \
-  --model QuantTrio/Qwen3-VL-32B-Instruct-AWQ
+cd pipeline && python convert_image_prompts.py --api_url http://localhost:8000/v1/chat/completions --model QuantTrio/Qwen3.5-9B-AWQ --workers 40
 ```
 
-The VLM extraction produces poster *descriptions* ("a young girl seated in a chair..."). This script rewrites them into SDXL generation prompts ("Art Nouveau lithograph poster, flowing organic linework...") following the rules in the poster-gen `1_design_prompt.txt`.
+The VLM extraction produces poster *descriptions* ("a young girl seated in a chair..."). This script rewrites them into Flux Klein generation prompts (80–150 words, style anchor first, ends with "No text. No lettering. No typography.").
 
 ### 4. Assemble training data
 
 ```bash
-python assemble_training_data.py \
-  --extracted training_data_source.jsonl \
-  --descriptions descriptions.jsonl \
-  --prompts converted_prompts.jsonl \
-  --palettes palettes.jsonl \
-  --out_dir ./training
+cd pipeline && python assemble_training_data.py
 ```
 
 `--prompts` and `--palettes` are optional. Without them, the assembler uses raw extracted image prompts and omits palette from the output.
@@ -197,7 +186,7 @@ At inference, the user provides a description, style, and text elements. The pip
   "canvas_height": 1387,
   "orientation": "portrait",
   "user_subject": "A dark moody Art Nouveau poster for a French dairy",
-  "design_brief": "Style context: art_nouveau, lithograph, elegant",
+  "design_brief": "Elegant and ornate, flowing organic lines, warm earthy tones, belle époque feeling",
   "typography_requirements": "Layout contains: dominant display text (headline): 4 words, 2 line(s), ~30 chars; ..."
 }
 ```
@@ -253,14 +242,14 @@ Takes the LoRA 1 output plus text elements and generates bounding boxes, colors,
 ### Data flow at inference
 
 ```
-User input → LoRA 1 (design) → LoRA 2 (layout) → Image gen (SDXL/Flux)
+User input → LoRA 1 (design) → LoRA 2 (layout) → Image gen (Flux Klein)
                                                   → Font selection (base model)
                                                   → VLM analysis (base model + image)
                                                   → Cairo/Pango rendering
                                                   → Post-render refinement loop
 ```
 
-The palette flows into image generation (appended to SDXL prompt) and VLM analysis (used for font color decisions). `font_style_tags` flows into the font selection stage.
+The palette flows into image generation (appended to the Flux Klein prompt) and VLM analysis (used for font color decisions). `font_style_tags` flows into the font selection stage.
 
 ---
 
@@ -276,7 +265,8 @@ Every field in the training output comes from real data:
 | `palette` | k-means pixel clustering on poster images |
 | `bbox`, `rotation`, `layout`, `alignment`, `color`, `curve_strength` | VLM-extracted |
 | `font_size_ratio` | Calculated from extracted bbox + word count + line count |
-| `user_subject` (input) | LLM-generated from extracted subject + tags |
+| `user_subject` (input) | LLM-generated natural language brief from extracted subject + tags |
+| `design_brief` (input) | LLM-generated natural language style description from extracted subject + tags |
 | `typography_requirements` (input) | Derived from extracted element text/role/counts |
 
 ---
@@ -301,17 +291,79 @@ Do **not** hit Save while the extraction notebook is actively writing to the JSO
 
 ---
 
+## Phase 3: Training
+
+### 1. Start the Unsloth container
+
+From the project root:
+
+```bash
+docker run -it \
+    --gpus=all \
+    --net=host \
+    --ipc=host \
+    --ulimit memlock=-1 \
+    --ulimit stack=67108864 \
+    -v $(pwd):$(pwd) \
+    -v $HOME/.cache/huggingface:/root/.cache/huggingface \
+    -w $(pwd) \
+    unsloth-dgx-spark
+```
+
+### 2. Train the LoRA adapters
+
+Inside the container, from the project root:
+
+```bash
+# Train LoRA 1 — design (image prompt + palette + style tags)
+python pipeline/train_lora.py --lora design
+
+# Train LoRA 2 — layout (bounding boxes, colors, font sizes)
+python pipeline/train_lora.py --lora layout
+```
+
+Adapters are saved to `lora_adapters/design/final/` and `lora_adapters/layout/final/`.
+
+**If you hit OOM**, reduce batch size and sequence length:
+```bash
+python pipeline/train_lora.py --lora design --batch_size 2 --grad_accum 8 --max_seq_length 2048
+```
+
+**All training arguments:**
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--lora` | required | `design` or `layout` |
+| `--epochs` | 4 | Training epochs |
+| `--batch_size` | 4 | Per-device batch size |
+| `--grad_accum` | 4 | Gradient accumulation steps (effective batch = batch_size × grad_accum) |
+| `--lr` | 2e-4 | Learning rate |
+| `--max_seq_length` | 4096 | Max token sequence length |
+
+### 3. Serving with vLLM
+
+Both adapters can be served from a single vLLM instance using dynamic LoRA loading:
+
+```bash
+vllm serve Qwen/Qwen3.5-27B \
+  --enable-lora \
+  --max-loras 2 \
+  --lora-modules design=lora_adapters/design/final layout=lora_adapters/layout/final
+```
+
+---
+
 ## Utilities
 
 ```bash
-python utilities.py migrate          # Add missing alignment fields
-python utilities.py clean            # Fix double-serialised JSON
-python utilities.py dedupe           # Remove duplicates (keeps last)
-python utilities.py dedupe --keep first
-python utilities.py check --folder /path/to/images   # Find unprocessed images
-python utilities.py combine          # Merge multiple JSONL files
-python utilities.py add_meta --word Oz               # Tag records by path keyword
-python utilities.py change_paths --old /old/ --new /new/  # Bulk path replace
+python tools/utilities.py migrate          # Add missing alignment fields
+python tools/utilities.py clean            # Fix double-serialised JSON
+python tools/utilities.py dedupe           # Remove duplicates (keeps last)
+python tools/utilities.py dedupe --keep first
+python tools/utilities.py check --folder /path/to/images   # Find unprocessed images
+python tools/utilities.py combine          # Merge multiple JSONL files
+python tools/utilities.py add_meta --word Oz               # Tag records by path keyword
+python tools/utilities.py change_paths --old /old/ --new /new/  # Bulk path replace
 ```
 
 All modifying commands create a timestamped `.bak` backup first.
