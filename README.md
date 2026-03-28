@@ -21,8 +21,8 @@ The pipeline has two phases:
 |------|---------|
 | `PosterAnalysisOptimised.ipynb` | Main VLM extraction notebook |
 | `review_json_bbox.py` | Streamlit review and editing app |
-| `utilities.py` | JSONL maintenance utilities (dedupe, clean, migrate, etc.) |
-| `training_data_source.jsonl` | Raw extraction output |
+| `tools/utilities.py` | JSONL maintenance utilities (dedupe, clean, migrate, etc.) |
+| `data/training_data_source.jsonl` | Raw extraction output |
 | `redo_queue.txt` | Images flagged for reprocessing |
 | `removed_records.jsonl` | Records removed from the dataset |
 | `failures.jsonl` | Records that failed to parse |
@@ -169,6 +169,18 @@ Produces:
 - `training/lora1_design_training.jsonl`
 - `training/lora2_layout_training.jsonl`
 
+### 5. Convert to Unsloth format
+
+```bash
+python tools/format_for_unsloth.py
+```
+
+Converts to the alpaca instruction format required by Unsloth:
+
+Produces:
+- `training/lora1_design_unsloth.jsonl`
+- `training/lora2_layout_unsloth.jsonl`
+
 ---
 
 ## How Training Data Maps to Inference
@@ -210,7 +222,7 @@ At inference, the user provides a description, style, and text elements. The pip
 
 ### LoRA 2 — Layout (`layout` adapter)
 
-Takes the LoRA 1 output plus text elements and generates bounding boxes, colors, and layout properties.
+Takes the LoRA 1 output plus text elements and generates bounding boxes, colors, and layout properties. Font size is derived from bbox dimensions at render time — not predicted.
 
 **Training input** (matches `LayoutPredictor.predict_layout()` call):
 ```json
@@ -232,7 +244,6 @@ Takes the LoRA 1 output plus text elements and generates bounding boxes, colors,
       "word_count": 1, "chars_count": 5, "lines": 1,
       "bbox": [310, 830, 680, 950],
       "layout": "straight", "rotation": 0, "alignment": "center",
-      "font_size_ratio": 0.72,
       "color": [0.2, 0.1, 0.1, 1.0]
     }
   ]
@@ -264,7 +275,6 @@ Every field in the training output comes from real data:
 | `font_style_tags` | VLM-extracted `font_description` fields (headline + subheading) |
 | `palette` | k-means pixel clustering on poster images |
 | `bbox`, `rotation`, `layout`, `alignment`, `color`, `curve_strength` | VLM-extracted |
-| `font_size_ratio` | Calculated from extracted bbox + word count + line count |
 | `user_subject` (input) | LLM-generated natural language brief from extracted subject + tags |
 | `design_brief` (input) | LLM-generated natural language style description from extracted subject + tags |
 | `typography_requirements` (input) | Derived from extracted element text/role/counts |
@@ -293,54 +303,15 @@ Do **not** hit Save while the extraction notebook is actively writing to the JSO
 
 ## Phase 3: Training
 
-### 1. Start the Unsloth container
+### 1. Upload to Unsloth Studio
 
-From the project root:
+Upload the unsloth JSONL files to [Unsloth Studio](https://unsloth.ai/studio):
+- `training/lora1_design_unsloth.jsonl` — LoRA 1 (design)
+- `training/lora2_layout_unsloth.jsonl` — LoRA 2 (layout)
 
-```bash
-docker run -it \
-    --gpus=all \
-    --net=host \
-    --ipc=host \
-    --ulimit memlock=-1 \
-    --ulimit stack=67108864 \
-    -v $(pwd):$(pwd) \
-    -v $HOME/.cache/huggingface:/root/.cache/huggingface \
-    -w $(pwd) \
-    unsloth-dgx-spark
-```
+Train with base model `Qwen/Qwen3.5-9B`, method QLoRA, 4 epochs.
 
-### 2. Train the LoRA adapters
-
-Inside the container, from the project root:
-
-```bash
-# Train LoRA 1 — design (image prompt + palette + style tags)
-python pipeline/train_lora.py --lora design
-
-# Train LoRA 2 — layout (bounding boxes, colors, font sizes)
-python pipeline/train_lora.py --lora layout
-```
-
-Adapters are saved to `lora_adapters/design/final/` and `lora_adapters/layout/final/`.
-
-**If you hit OOM**, reduce batch size and sequence length:
-```bash
-python pipeline/train_lora.py --lora design --batch_size 2 --grad_accum 8 --max_seq_length 2048
-```
-
-**All training arguments:**
-
-| Argument | Default | Description |
-|----------|---------|-------------|
-| `--lora` | required | `design` or `layout` |
-| `--epochs` | 4 | Training epochs |
-| `--batch_size` | 4 | Per-device batch size |
-| `--grad_accum` | 4 | Gradient accumulation steps (effective batch = batch_size × grad_accum) |
-| `--lr` | 2e-4 | Learning rate |
-| `--max_seq_length` | 4096 | Max token sequence length |
-
-### 3. Serving with vLLM
+### 2. Serving with vLLM
 
 Both adapters can be served from a single vLLM instance using dynamic LoRA loading:
 

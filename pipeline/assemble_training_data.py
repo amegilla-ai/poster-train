@@ -62,47 +62,12 @@ def infer_orientation(w: int, h: int) -> str:
     return "portrait"
 
 
-# ---------------------------------------------------------------------------
-# font_size_ratio — uses bbox, role, word count, line count
-# ---------------------------------------------------------------------------
-
-_RATIO = {
-    "headline": (0.55, 0.80), "subheading": (0.40, 0.60),
-    "tagline": (0.30, 0.50), "body": (0.25, 0.45),
-}
-_RATIO_DEFAULT = (0.20, 0.35)
-
-
-def _font_size_ratio(bbox: list, role: str, word_count: int, lines: int) -> float:
-    lo, hi = _RATIO.get(role, _RATIO_DEFAULT)
-    if len(bbox) != 4:
-        return round((lo + hi) / 2, 2)
-
-    box_h = bbox[3] - bbox[1]
-    box_w = bbox[2] - bbox[0]
-
-    # Base ratio from box height relative to canvas
-    height_factor = min(max(box_h / 1000.0, 0.0), 1.0)
-    ratio = lo + height_factor * (hi - lo)
-
-    # Penalise for more text — more words/lines need smaller font to fit
-    if lines > 1:
-        ratio *= max(0.6, 1.0 - (lines - 1) * 0.12)
-    if word_count > 4 and box_w > 0:
-        density = word_count / (box_w / 1000.0)  # words per unit width
-        if density > 8:
-            ratio *= 0.75
-        elif density > 5:
-            ratio *= 0.85
-
-    return round(min(max(ratio, lo), hi), 2)
-
 
 # ---------------------------------------------------------------------------
 # Typography summary (mirrors Pipeline._summarize_typography exactly)
 # ---------------------------------------------------------------------------
 
-def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
+def _summarize_typography(elements: list[dict]) -> str:
     _desc = {"headline": "dominant display text", "subheading": "secondary display text",
              "body": "supporting information text", "tagline": "closing call-to-action text"}
     parts = []
@@ -115,19 +80,7 @@ def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
             f"{text.count(chr(10)) + 1} line(s), "
             f"~{len(text)} chars"
         )
-    result = "Layout contains: " + "; ".join(parts) + "."
-    if tags:
-        tag_str = " ".join(t.lower() for t in tags)
-        for kws, tone in [
-            (["gothic", "dark", "horror"], "gothic dark"),
-            (["playful", "fun", "children"], "playful, approachable"),
-            (["elegant", "luxury", "premium"], "elegant, refined"),
-            (["bold", "strong", "power"], "bold, impactful"),
-        ]:
-            if any(k in tag_str for k in kws):
-                result += f" Typographic tone: {tone}."
-                break
-    return result
+    return "Layout contains: " + "; ".join(parts) + "."
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +88,6 @@ def _summarize_typography(elements: list[dict], tags: list[str] = None) -> str:
 # ---------------------------------------------------------------------------
 
 def _lora1_input(desc: dict | str, poster_style: dict, elements: list[dict], canvas: dict) -> dict:
-    tags = poster_style.get("tags", [])
     if isinstance(desc, dict):
         user_subject = desc.get("user_subject", "")
         design_brief = desc.get("design_brief", "")
@@ -150,7 +102,7 @@ def _lora1_input(desc: dict | str, poster_style: dict, elements: list[dict], can
         "orientation": canvas["orientation"],
         "user_subject": user_subject,
         "design_brief": design_brief,
-        "typography_requirements": _summarize_typography(elements, tags),
+        "typography_requirements": _summarize_typography(elements),
     }
 
 
@@ -229,7 +181,6 @@ def _lora2_output(elements: list[dict]) -> dict:
             "layout": el.get("layout", "straight"),
             "rotation": el.get("rotation", 0),
             "alignment": el.get("alignment", "left"),
-            "font_size_ratio": _font_size_ratio(bbox, role, word_count, lines),
             "color": [round(c, 2) for c in el.get("color", [0.0, 0.0, 0.0, 1.0])],
         }
         cs = el.get("curve_strength")
