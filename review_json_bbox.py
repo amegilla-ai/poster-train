@@ -1,10 +1,12 @@
 import streamlit as st
 import json
 import os
+from pathlib import Path
 from PIL import Image, ImageDraw
 
 # 1. CONFIGURATION
 FILE_PATH = 'training_data_source.jsonl'
+RATINGS_PATH = Path('/home/haidij/Projects/poster-gen-qwen/data/template_ratings.jsonl')
 st.set_page_config(layout="wide", page_title="Poster Editor Pro")
 
 # --- CUSTOM CSS ---
@@ -124,6 +126,36 @@ def save_data():
     st.toast("✅ Saved")
     st.rerun()
 
+def load_ratings():
+    out = {}
+    if not RATINGS_PATH.exists():
+        return out
+    with RATINGS_PATH.open() as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            tid = d.get("id")
+            rating = d.get("rating")
+            if tid and rating in ("preferred", "rejected"):
+                out[tid] = rating
+    return out
+
+def set_rating(image_id, rating):
+    ratings = load_ratings()
+    if rating in ("preferred", "rejected"):
+        ratings[image_id] = rating
+    else:
+        ratings.pop(image_id, None)
+    RATINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with RATINGS_PATH.open("w") as f:
+        for tid, r in ratings.items():
+            f.write(json.dumps({"id": tid, "rating": r}) + "\n")
+
 # 4. INITIALIZE SESSION
 if 'data' not in st.session_state:
     st.session_state.data = load_data()
@@ -131,6 +163,8 @@ if 'index' not in st.session_state:
     st.session_state.index = 0
 if 'confirm_remove' not in st.session_state:
     st.session_state['confirm_remove'] = False
+if 'ratings' not in st.session_state:
+    st.session_state['ratings'] = load_ratings()
 
 data = st.session_state.data
 if not data:
@@ -178,12 +212,29 @@ def go_next():
 with col1:
     st.markdown(f"### 🖼️ [{idx + 1}/{len(data)}] {record['image']}")
 
-    prev_c, save_c, redo_c, remove_c, next_c = st.columns([1, 2, 1, 1, 1])
+    prev_c, save_c, rate_c, next_c = st.columns([1, 2, 3, 1])
     prev_c.button("⬅️", use_container_width=True, on_click=go_prev)
     next_c.button("➡️", use_container_width=True, on_click=go_next)
 
     if save_c.button("💾 SAVE", type="primary", use_container_width=True):
         save_data()
+
+    image_id = record.get('image', '')
+    current_rating = st.session_state.get('ratings', {}).get(image_id, 'unrated')
+    RATING_OPTIONS = ['unrated', 'preferred', 'rejected']
+    picked = rate_c.radio(
+        "Template rating",
+        RATING_OPTIONS,
+        index=RATING_OPTIONS.index(current_rating),
+        key=f"rating_{idx}",
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+    if picked != current_rating:
+        set_rating(image_id, picked)
+        st.session_state['ratings'] = load_ratings()
+        st.toast(f"Rating: {picked}")
+        st.rerun()
 
     img_path = record.get('image_path', '')
     if os.path.exists(img_path):

@@ -149,7 +149,7 @@ def _lora2_input(canvas: dict, design_out: dict, elements: list[dict]) -> dict:
             "lines": text.count("\n") + 1,
         })
     # Strip final_image_prompt — layout doesn't need it and it hurts generalisation
-    design_context = {k: v for k, v in design_out.items() if k != "final_image_prompt"}
+    design_context = {k: v for k, v in design_out.items() if k not in ("final_image_prompt", "font_style_tags")}
     total_words = sum(e["word_count"] for e in numbered)
     total_lines = sum(e["lines"] for e in numbered)
     total_chars = sum(e["chars_count"] for e in numbered)
@@ -181,7 +181,6 @@ def _lora2_output(elements: list[dict]) -> dict:
             "layout": el.get("layout", "straight"),
             "rotation": el.get("rotation", 0),
             "alignment": el.get("alignment", "left"),
-            "color": [round(c, 2) for c in el.get("color", [0.0, 0.0, 0.0, 1.0])],
         }
         cs = el.get("curve_strength")
         if cs:
